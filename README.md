@@ -21,17 +21,17 @@ The same network (100 PYso/PYdr pyramidal cells, 20 IN, 20 TC, 20 RE) is impleme
 - [Repository Structure](#repository-structure)
 - [Prerequisites](#prerequisites)
 - [Installation From Scratch](#installation-from-scratch)
-  - [Step 0 — System packages](#step-0--system-packages)
-  - [Step 1 — Miniconda](#step-1--miniconda)
-  - [Step 2 — Clone the repository and create the conda environment](#step-2--clone-the-repository-and-create-the-conda-environment)
-  - [Step 3 — Additional Python packages](#step-3--additional-python-packages)
-  - [Step 4 — NEURON + CoreNEURON (built from source)](#step-4--neuron--coreneuron-built-from-source)
-  - [Step 5 — Brian2](#step-5--brian2)
-  - [Step 6 — Jaxley / JAX](#step-6--jaxley--jax)
-  - [Step 7 — Verify everything](#step-7--verify-everything)
-- [Path Reference — Where to Run What](#path-reference--where-to-run-what)
+  - [Step 0: System packages](#step-0-system-packages)
+  - [Step 1: Miniconda](#step-1-miniconda)
+  - [Step 2: Clone the repository and create the conda environment](#step-2-clone-the-repository-and-create-the-conda-environment)
+  - [Step 3: Additional Python packages](#step-3-additional-python-packages)
+  - [Step 4: NEURON + CoreNEURON (built from source)](#step-4-neuron--coreneuron-built-from-source)
+  - [Step 5: Brian2](#step-5-brian2)
+  - [Step 6: Jaxley / JAX](#step-6-jaxley--jax)
+  - [Step 7: Verify everything](#step-7-verify-everything)
+- [Path Reference: Where to Run What](#path-reference-where-to-run-what)
 - [Running the Simulations](#running-the-simulations)
-- [Batch Experiments (Figures 4–5, Tables 1–2)](#batch-experiments-figures-45-tables-12)
+- [Batch Experiments (Figures 4-5, Tables 1-2)](#batch-experiments-figures-4-5-tables-1-2)
 - [Generating Figures & Analysis](#generating-figures--analysis)
 - [Parameter Optimization (GA & Gradient Descent)](#parameter-optimization-ga--gradient-descent)
 - [Benchmarks](#benchmarks)
@@ -49,14 +49,14 @@ The same network (100 PYso/PYdr pyramidal cells, 20 IN, 20 TC, 20 RE) is impleme
 
 ## Scientific Background
 
-Propofol-mediated unconsciousness is characterized by strong alpha/low-beta (8–20 Hz) and slow (0.1–1 Hz) oscillations in the EEG. As the anesthetic dose increases, the spectral signature shifts, indicating deeper levels of unconsciousness.
+Propofol-mediated unconsciousness is characterized by strong alpha/low-beta (8-20 Hz) and slow (0.1-1 Hz) oscillations in the EEG. As the anesthetic dose increases, the spectral signature shifts, indicating deeper levels of unconsciousness.
 
 This model explains these transitions by showing that the thalamocortical network fluctuates between two mutually exclusive states:
 
 1. **C-state (Continuous):** Characterized by continuous alpha/low-beta spiking in the thalamus, low cortical synchrony, and positive corticothalamic feedback.
 2. **I-state (Interrupted):** Characterized by highly synchronized cortical slow waves that periodically interrupt thalamic spiking, forcing a homeostatic feedback loop.
 
-As propofol dose increases — modeled by changes in thalamocortical and intracortical synaptic conductances driven by reduced cholinergic tone — the network spends more time in the I-state, recapitulating the clinical EEG phenomenology.
+As propofol dose increases (modeled by changes in thalamocortical and intracortical synaptic conductances driven by reduced cholinergic tone), the network spends more time in the I-state, recapitulating the clinical EEG phenomenology.
 
 Available simulation conditions (identical names in all three engines, selected with `--condition`):
 `wake`, `cortex_only_swo`, `propofol` (default), `disconnected_thalamus`, `propofol_mostly_c`, `propofol_mostly_i`, `tables_propofol`.
@@ -173,7 +173,7 @@ export PROJECT_ROOT=$HOME/thalamocortical-propofol-soplata23   # change if you c
 
 > Paths containing spaces work, but always quote them (`cd "$PROJECT_ROOT"`).
 
-### Step 0 — System packages
+### Step 0: System packages
 
 ```bash
 sudo apt update && sudo apt upgrade -y
@@ -183,7 +183,7 @@ sudo apt install -y git wget cmake build-essential gcc g++ python3-dev flex biso
 sudo apt install -y htop nvtop
 ```
 
-**GPU machines only** — install the NVIDIA driver and the NVIDIA HPC SDK (provides `nvc`, `nvc++`, `nvcc` and CUDA):
+**GPU machines only:** install the NVIDIA driver and the NVIDIA HPC SDK (provides `nvc`, `nvc++`, `nvcc` and CUDA):
 
 ```bash
 # NVIDIA driver
@@ -214,7 +214,7 @@ source ~/.bashrc
 which nvc nvc++ && nvcc --version   # all three must resolve
 ```
 
-### Step 1 — Miniconda
+### Step 1: Miniconda
 
 Skip if you already have conda/Anaconda.
 
@@ -229,7 +229,7 @@ conda config --set auto_activate_base false
 conda --version
 ```
 
-### Step 2 — Clone the repository and create the conda environment
+### Step 2: Clone the repository and create the conda environment
 
 ```bash
 cd ~
@@ -244,13 +244,13 @@ conda activate anesthesia
 
 > **Always `conda activate anesthesia` before building, compiling or running anything below.** NEURON is installed *into* this environment (`$CONDA_PREFIX`), so every path below depends on it being active.
 
-### Step 3 — Additional Python packages
+### Step 3: Additional Python packages
 
 Everything the Python code imports is in `environment.yml` except **`pyspike`**, which is only used by `Analysis_Pipeline/generate_cross_framework_figure.py`. It compiles from source (needs `cython` and a C compiler), so it is left out of the environment file to keep `conda env create` from failing:
 
 ```bash
 conda activate anesthesia
-pip install pyspike          # optional — only for the cross-framework figure
+pip install pyspike          # optional, only needed for the cross-framework figure
 ```
 
 If you are updating an **existing** `anesthesia` environment instead of creating a new one, sync it with:
@@ -259,9 +259,9 @@ If you are updating an **existing** `anesthesia` environment instead of creating
 conda env update -n anesthesia -f environment.yml
 ```
 
-### Step 4 — NEURON + CoreNEURON (built from source)
+### Step 4: NEURON + CoreNEURON (built from source)
 
-The `pip install neuron` wheel does **not** include CoreNEURON with MPI/GPU support, so NEURON is compiled from source and installed into the conda environment. Choose **4A (CPU)** or **4B (GPU)** — or both, in two environments (see [Having both a CPU and a GPU build](#having-both-a-cpu-and-a-gpu-build)).
+The `pip install neuron` wheel does **not** include CoreNEURON with MPI/GPU support, so NEURON is compiled from source and installed into the conda environment. Choose **4A (CPU)** or **4B (GPU)**, or both in two environments (see [Having both a CPU and a GPU build](#having-both-a-cpu-and-a-gpu-build)).
 
 Check out the NEURON commit this project was developed and validated with (`nrniv --version` → `9.0.1-40-g9a25a5719`). The default branch keeps changing, so an unpinned clone may no longer build or behave the same way:
 
@@ -282,7 +282,7 @@ What each build can run:
 | 4A (gcc, `MATH_OPT=ON`) | ✅ | ❌ | ✅ | fastest |
 | 4B (nvc/nvc++, `MATH_OPT=OFF`) | ✅ | ✅ | ✅ | slower (no SIMD math optimizations) |
 
-#### 4A — CPU build (MPI + CoreNEURON + SIMD math)
+#### 4A: CPU build (MPI + CoreNEURON + SIMD math)
 
 ```bash
 cmake .. \
@@ -298,7 +298,7 @@ cmake .. \
     -DNRN_ENABLE_RX3D=OFF
 ```
 
-#### 4B — GPU build (CoreNEURON on CUDA via NVIDIA HPC compilers)
+#### 4B: GPU build (CoreNEURON on CUDA via NVIDIA HPC compilers)
 
 Requires the HPC SDK from Step 0 (`which nvc nvc++` must succeed). `NRN_ENABLE_MATH_OPT` must be **OFF** with the NVIDIA compilers.
 
@@ -370,7 +370,7 @@ cd "$PROJECT_ROOT/NEURON-implementation"
 rm -rf x86_64                          # always clean before recompiling
 
 nrnivmodl -coreneuron mod-files        # for --coreneuron / --gpu runs (recommended)
-# nrnivmodl mod-files                  # plain NEURON — required for --record_voltages runs
+# nrnivmodl mod-files                  # plain NEURON, required for --record_voltages runs
 ```
 
 A successful build leaves `x86_64/special` and `x86_64/libnrnmech.so`. Re-run this step whenever you edit a `.mod` file, switch between the CoreNEURON and plain build, rebuild NEURON, or switch to an environment with a different NEURON build.
@@ -401,11 +401,11 @@ The `.env` files in `NEURON-implementation/`, `Brian2-implementation/` and `Jaxl
 PYTHONPATH=/home/<user>/miniconda3/envs/anesthesia/lib/python
 ```
 
-### Step 5 — Brian2
+### Step 5: Brian2
 
-**CPU (default):** nothing to do — `brian2==2.10.1` comes from `environment.yml`. The model runs in Brian2's `cpp_standalone` mode, which compiles C++ code with the system `g++` into `Brian2-implementation/brian2_standalone_output_<pid>/` (deleted automatically after a successful run).
+**CPU (default):** nothing to do, since `brian2==2.10.1` comes from `environment.yml`. The model runs in Brian2's `cpp_standalone` mode, which compiles C++ code with the system `g++` into `Brian2-implementation/brian2_standalone_output_<pid>/` (deleted automatically after a successful run).
 
-**GPU (optional, experimental — brian2cuda):** run with `python KopellNet.py --gpu`, which switches Brian2 to brian2cuda's `cuda_standalone` device (`--openmp_threads` is ignored on the GPU). It was run on the GPU server only. `brian2cuda` pins its own compatible `brian2`, so remove the stock one first:
+**GPU (optional, experimental, via brian2cuda):** run with `python KopellNet.py --gpu`, which switches Brian2 to brian2cuda's `cuda_standalone` device (`--openmp_threads` is ignored on the GPU). It was run on the GPU server only. `brian2cuda` pins its own compatible `brian2`, so remove the stock one first:
 
 ```bash
 conda activate anesthesia
@@ -430,14 +430,14 @@ sed -i '40a #include <thrust/pair.h>' "$B2C_DIR/templates/synapses_push_spikes.c
 
 > **Note:** without brian2cuda installed, `--gpu` stops with an install hint rather than falling back to the CPU. brian2cuda needs `nvcc` on `PATH` (from the HPC SDK or a CUDA toolkit). The patches above were needed with HPC SDK 26.5 / CUDA 13.2; other versions may need none or different ones.
 
-### Step 6 — Jaxley / JAX
+### Step 6: Jaxley / JAX
 
 ```bash
 conda activate anesthesia
 
-# CPU: nothing to do — jax/jaxlib 0.10.1, jaxley 0.13.0 and optax 0.2.8 come from environment.yml.
+# CPU: nothing to do, jax/jaxlib 0.10.1, jaxley 0.13.0 and optax 0.2.8 come from environment.yml.
 
-# GPU: add the CUDA 12 plugin (the wheels bundle their own CUDA runtime — only the NVIDIA driver is required)
+# GPU: add the CUDA 12 plugin (the wheels bundle their own CUDA runtime, so only the NVIDIA driver is needed)
 pip install "jax[cuda12]==0.10.1"
 
 python -c "import jax; print('JAX', jax.__version__, '| backend:', jax.default_backend(), '|', jax.devices())"
@@ -445,7 +445,7 @@ python -c "import jax; print('JAX', jax.__version__, '| backend:', jax.default_b
 
 The GPU line should print `backend: gpu`. If the CUDA plugin and `jaxlib` versions disagree after an upgrade, re-pin them together (e.g. `pip install jax==0.10.0 jaxlib==0.10.0 jax-cuda12-plugin==0.10.0` was used as a fallback on the server). `config_jaxley.py` disables JAX's greedy VRAM pre-allocation (`XLA_PYTHON_CLIENT_PREALLOCATE=false`) and patches `jaxley.solver_gate.save_exp` for cross-version compatibility, so no further configuration is required.
 
-### Step 7 — Verify everything
+### Step 7: Verify everything
 
 ```bash
 conda activate anesthesia
@@ -466,7 +466,7 @@ cd "$PROJECT_ROOT/Jaxley-implementation" && python run_simulation.py --duration 
 
 ---
 
-## Path Reference — Where to Run What
+## Path Reference: Where to Run What
 
 Most scripts use paths **relative to the current working directory**, so the directory you launch from matters.
 
@@ -474,14 +474,14 @@ Most scripts use paths **relative to the current working directory**, so the dir
 |---|---|---|---|
 | `nrnivmodl …` | `NEURON-implementation/` | `mod-files/` | `x86_64/` |
 | `SoplataNet.py` | `NEURON-implementation/` | `x86_64/` (must exist in cwd) | `results/data/<condition>/<stim>/sim_data_*.pkl`, `raster_plot_<condition>*.png/pdf` |
-| `KopellNet.py` | `Brian2-implementation/` | — | `brian2_standalone_output_<pid>/` (temp), `results/data/<condition>/<stim>/*.pkl`, `results/raster_plot_*.png/pdf` |
-| `run_simulation.py` | `Jaxley-implementation/` | — | `results/data/<condition>/<stim>/*.pkl`, raster plots |
+| `KopellNet.py` | `Brian2-implementation/` | nothing | `brian2_standalone_output_<pid>/` (temp), `results/data/<condition>/<stim>/*.pkl`, `results/raster_plot_*.png/pdf` |
+| `run_simulation.py` | `Jaxley-implementation/` | nothing | `results/data/<condition>/<stim>/*.pkl`, raster plots |
 | `generate_*.sh`, `run_*.sh`, `run_perturbations_*_gpu` | the engine's own directory | job lists in cwd | job lists, GNU Parallel logs, results as above |
 | `Analysis_Pipeline/analysis.py`, `analyze_perturbations.py`, `analyze_tables.py` | **`PROJECT_ROOT`** | `<engine>/results/data/…` | `<engine>/results/figures/…`, `<engine>/results/models/hmm_model.pkl` |
 | `Analysis_Pipeline/benchmarks/run_benchmarks.py` | **`PROJECT_ROOT`** | all three engines | `Analysis_Pipeline/benchmarks/*.json` |
 | `Analysis_Pipeline/generate_*.py`, `plot_benchmarks.py` | `PROJECT_ROOT` (paths resolved from the script location) | engine results / `optimization/` | `Analysis_Pipeline/figures/` |
 | `optimization/*.py` | `optimization/` (recommended; engine paths are resolved from the script location) | `NEURON-implementation/`, `Brian2-implementation/`, `Jaxley-implementation/` | `optimization/` (or `--output DIR`) |
-| Notebooks | `jupyter-notebooks/` | `mod-files-notebook/` | — |
+| Notebooks | `jupyter-notebooks/` | `mod-files-notebook/` | nothing |
 
 Environment variables that must be set (all handled by Step 4's activation hooks / Step 0's `~/.bashrc` block):
 
@@ -513,7 +513,7 @@ mpiexec -n 8 nrniv -mpi -python SoplataNet.py --coreneuron --condition propofol_
 # GPU (requires build 4B and a CoreNEURON compile)
 mpiexec -n 1 nrniv -mpi -python SoplataNet.py --coreneuron --gpu --duration 15000
 
-# Voltage traces (plain NEURON only — recompile first with: rm -rf x86_64 && nrnivmodl mod-files)
+# Voltage traces (plain NEURON only; recompile first with: rm -rf x86_64 && nrnivmodl mod-files)
 mpiexec -n 8 nrniv -mpi -python SoplataNet.py --record_voltages
 ```
 
@@ -545,18 +545,18 @@ Jaxley-only flags: `--gpu`, `--tpu`, `--small`. Default seed: 69.
 
 ---
 
-## Batch Experiments (Figures 4–5, Tables 1–2)
+## Batch Experiments (Figures 4-5, Tables 1-2)
 
 Each engine directory has the same set of helpers (run them **from that directory**; `chmod +x *.sh` if needed). NEURON shown; Brian2 and Jaxley are analogous.
 
 ```bash
 cd "$PROJECT_ROOT/NEURON-implementation"
 
-# Tables 1 & 2 — 1,340 jobs over the gPY × gTC grid and random seeds
+# Tables 1 & 2: 1,340 jobs over the gPY × gTC grid and random seeds
 ./generate_parameter_sweep.sh          # → jobs_list.txt (NEURON: 4 MPI ranks per job)
 ./run_tables.sh                        # GNU Parallel; edit CONCURRENT_JOBS (≈ physical cores / 4 − 1)
 
-# Figures 4 & 5 — 300 sync/desync perturbations, stim_start 7500…14900 ms
+# Figures 4 & 5: 300 sync/desync perturbations, stim_start 7500…14900 ms
 ./generate_perturbations.sh            # → perturbations_list.txt (1 rank per job)
 ./run_perturbations_parallel.sh        # nproc concurrent jobs
 # or: ./run_perturbations_serial.sh    # one at a time, 8 ranks each
@@ -571,11 +571,11 @@ Notes:
 
 ## Generating Figures & Analysis
 
-All engines save spike times, EEG, (optionally) voltages and micro-variables as `.pkl` files under `results/data/<CONDITION>/<stim>/`. The shared scripts below must be run **from `PROJECT_ROOT`**; they default to `NEURON-implementation` — pass `--engine Brian2-implementation` or `--engine Jaxley-implementation` to analyze the other engines.
+All engines save spike times, EEG, (optionally) voltages and micro-variables as `.pkl` files under `results/data/<CONDITION>/<stim>/`. The shared scripts below must be run **from `PROJECT_ROOT`**; they default to `NEURON-implementation`, so pass `--engine Brian2-implementation` or `--engine Jaxley-implementation` to analyze the other engines.
 
 #### `analysis.py` → Figures 2 & 3
 
-Butterworth band-pass filtering, Welch PSD and multitaper spectrograms (MNE). Output: `<engine>/results/figures/<CONDITION>/` — full EEG overview, zoomed raster, spectrogram (Fig. 2) and I-/C-state micro-variables, rasters and filtered EEG (Fig. 3). Fig. 3 voltage panels need a `--record_voltages` run.
+Butterworth band-pass filtering, Welch PSD and multitaper spectrograms (MNE). Output goes to `<engine>/results/figures/<CONDITION>/`: full EEG overview, zoomed raster, spectrogram (Fig. 2) and I-/C-state micro-variables, rasters and filtered EEG (Fig. 3). Fig. 3 voltage panels need a `--record_voltages` run.
 
 ```bash
 cd "$PROJECT_ROOT"
@@ -623,23 +623,23 @@ These pick the most recent `sim_data_propofol_*.pkl` of each engine and write to
 
 ## Parameter Optimization (GA & Gradient Descent)
 
-`optimization/` fits 5 free synaptic conductances (`gAMPA_PY_IN`, `gGABAA_IN_PY`, `gAMPA_TC_IN`, `gAMPA_TC_PY`, `gAMPA_PY_PY`, in log10 S/cm²) to spike-rate and EEG targets in fixed I-state (7.5–10 s) and C-state (20–22.5 s) windows of a 30 s simulation. All four drivers share one problem definition in `optimization_targets.py`. Full design notes: [`optimization/THALAMOCORTICAL_PROPOFOL_OPTIMIZATION_SUMMARY.md`](optimization/THALAMOCORTICAL_PROPOFOL_OPTIMIZATION_SUMMARY.md).
+`optimization/` fits 5 free synaptic conductances (`gAMPA_PY_IN`, `gGABAA_IN_PY`, `gAMPA_TC_IN`, `gAMPA_TC_PY`, `gAMPA_PY_PY`, in log10 S/cm²) to spike-rate and EEG targets in fixed I-state (7.5-10 s) and C-state (20-22.5 s) windows of a 30 s simulation. All four drivers share one problem definition in `optimization_targets.py`. Full design notes: [`optimization/THALAMOCORTICAL_PROPOFOL_OPTIMIZATION_SUMMARY.md`](optimization/THALAMOCORTICAL_PROPOFOL_OPTIMIZATION_SUMMARY.md).
 
 ```bash
 conda activate anesthesia
 cd "$PROJECT_ROOT/optimization"
 mkdir -p logs
 
-# Genetic algorithm — NEURON (requires compiled x86_64/ in NEURON-implementation; add --coreneuron if compiled with -coreneuron)
+# Genetic algorithm, NEURON (requires compiled x86_64/ in NEURON-implementation; add --coreneuron if compiled with -coreneuron)
 nohup python -u optimize_neuron_ga.py --pop-size 64 --generations 30 --cores 40 --mpi-procs 2 --coreneuron > logs/neuron_ga.log 2>&1 &
 
-# Genetic algorithm — Brian2
+# Genetic algorithm, Brian2
 nohup python -u optimize_brian2_ga.py --pop-size 64 --generations 30 --openmp-threads 1 > logs/brian2_ga.log 2>&1 &
 
-# Genetic algorithm — Jaxley (GPU-batched)
+# Genetic algorithm, Jaxley (GPU-batched)
 nohup python -u optimize_jaxley_ga.py --gpu --pop-size 48 --generations 24 > logs/jaxley_ga.log 2>&1 &
 
-# Gradient descent (Adam) through Jaxley — tuned for a 6 GB GPU
+# Gradient descent (Adam) through Jaxley, tuned for a 6 GB GPU
 nohup python -u optimize_jaxley_gd.py --gpu --iterations 24 --batch-size 4 --lr 0.025 > logs/jaxley_gd.log 2>&1 &
 
 tail -f logs/jaxley_gd.log
@@ -704,7 +704,7 @@ echo quit | sudo nvidia-cuda-mps-control
 sudo nvidia-smi -i 0 -c DEFAULT
 ```
 
-On the test server the concurrency had to be lowered step by step from 300 to about 20–24 simultaneous jobs before the sweep ran reliably. Check `ulimit -n` if jobs fail with "too many open files".
+On the test server we had to bring the concurrency down step by step, from 300 to about 20-24 simultaneous jobs before the sweep ran reliably. Check `ulimit -n` if jobs fail with "too many open files".
 
 ---
 
@@ -713,7 +713,7 @@ On the test server the concurrency had to be lowered step by step from 300 to ab
 | Symptom | Fix |
 |---|---|
 | `ModuleNotFoundError: neuron` or an old pip NEURON is imported | `conda activate anesthesia`; check `echo $PYTHONPATH` contains `$CONDA_PREFIX/lib/python` (Step 4 hooks); `pip uninstall neuron` if a wheel is also installed |
-| `nrnivmodl` cannot find libpython | `ls $NMODL_PYLIB` — the file name must match the env's Python version; re-create the activation hook |
+| `nrnivmodl` cannot find libpython | Run `ls $NMODL_PYLIB`; the file name must match the env's Python version; re-create the activation hook |
 | `argument not a density mechanism name` (or other unknown-mechanism errors) in `SoplataNet.py` | You are not in `NEURON-implementation/`, or `x86_64/` is missing/stale → `rm -rf x86_64 && nrnivmodl -coreneuron mod-files` |
 | `--record_voltages` fails or records nothing | Voltage recording needs plain NEURON: `nrnivmodl mod-files` and run without `--coreneuron`/`--gpu` |
 | CoreNEURON GPU run fails after code changes | Recompile mechanisms (`nrnivmodl -coreneuron mod-files`); confirm NEURON was built with 4B |
@@ -749,13 +749,13 @@ Compiled with Structure of Arrays (SoA) layout and SIMD math optimizations (`-DN
 A few non-obvious behaviors encountered during development that may save time for future contributors:
 
 **CVode is incompatible with this model**
-This model drives synapses via both continuous voltage transfer *and* discrete spike events simultaneously — an uncommon pattern in NEURON. When `ParallelContext` is active, CVode fails because it cannot synchronize variable-timestep voltage transfers across MPI ranks. CVode was found to work with either continuous *or* discrete transfer alone, but not both combined. Use the fixed `dt` integrator.
+This model drives synapses via both continuous voltage transfer *and* discrete spike events simultaneously, which is an uncommon pattern in NEURON. When `ParallelContext` is active, CVode fails because it cannot synchronize variable-timestep voltage transfers across MPI ranks. CVode was found to work with either continuous *or* discrete transfer alone, but not both combined. Use the fixed `dt` integrator.
 
 **`--record_voltages` and `--coreneuron` are mutually exclusive**
 CoreNEURON is designed for memory efficiency and only transfers spike data back to NEURON. Voltage recording requires the standard NEURON backend. Recompile with `nrnivmodl mod-files` (no `-coreneuron`) and run without the `--coreneuron` flag when voltage traces are needed.
 
 **MPI scaling and optimal core allocation**
-NEURON with MPI provides superior single-simulation performance. Speedup scales roughly linearly with core count until voltage/spike transfer overhead across ranks dominates — typically around 8 cores for this model size. For parameter sweeps, running each simulation on 4–8 cores and distributing jobs across the remaining cores via GNU Parallel is more efficient than saturating all cores on a single run. For example, on a 48-core machine: 11 simultaneous simulations × 4 cores each, with 4 cores reserved for OS buffer activity. Brian2 supports parallelization only via OpenMP, and scaling is poor with increasing thread count for individual simulations. For Brian2 parameter sweeps, omit OpenMP (`--openmp_threads 1`) and use GNU Parallel to distribute single-threaded jobs across all physical cores.
+NEURON with MPI provides superior single-simulation performance. Speedup scales roughly linearly with core count until voltage/spike transfer overhead across ranks dominates, typically around 8 cores for this model size. For parameter sweeps, running each simulation on 4-8 cores and distributing jobs across the remaining cores via GNU Parallel is more efficient than saturating all cores on a single run. For example, on a 48-core machine: 11 simultaneous simulations × 4 cores each, with 4 cores reserved for OS buffer activity. Brian2 supports parallelization only via OpenMP, and scaling is poor with increasing thread count for individual simulations. For Brian2 parameter sweeps, omit OpenMP (`--openmp_threads 1`) and use GNU Parallel to distribute single-threaded jobs across all physical cores.
 
 **GPU execution**
 CoreNEURON-GPU (build 4B) and Jaxley (`--gpu`) both run the full model on NVIDIA GPUs; Jaxley additionally makes the model differentiable, which the gradient-descent optimizer relies on. See [Benchmarks](#benchmarks) for measured CPU/GPU throughput.
@@ -773,13 +773,13 @@ Most published results appear correct; however, several errors in the original c
 The original DynaSim function uses an `and` condition to compare pre- and postsynaptic population sizes in the initial `if` block. This produces an all-to-all connectivity matrix whenever the two populations differ in size. Changing the condition to `or` restores the nearest-neighbor algorithm described in the paper and is required to replicate the reported results.
 
 **Fixed axial conductance between pyramidal compartments**
-The original DynaSim code uses a fixed soma–dendrite axial conductance of 1.75 µS for all pyramidal cells. With this value (and the corrected connectivity), the propofol condition produces only an I-state with no C-state. The source paper by Benita et al. (2012), from which the cortical model was adapted, specifies that axial conductance varies normally across cells (σ = ±0.1 µS). Implementing this cell-to-cell variability restores the expected alternating C-state/I-state dynamics. The compartmental coupling equations in the supplementary material of Soplata et al. are also slightly incorrect.
+The original DynaSim code uses a fixed soma-dendrite axial conductance of 1.75 µS for all pyramidal cells. With this value (and the corrected connectivity), the propofol condition produces only an I-state with no C-state. The source paper by Benita et al. (2012), from which the cortical model was adapted, specifies that axial conductance varies normally across cells (σ = ±0.1 µS). Implementing this cell-to-cell variability restores the expected alternating C-state/I-state dynamics. The compartmental coupling equations in the supplementary material of Soplata et al. are also slightly incorrect.
 
 **Discrepancy in Table 1 Poisson conductance**
-The paper states that Poisson input conductance covaries with the AMPA conductances (`PYso→PYdr` and `TC→PYdr`) as propofol dose increases. Implementing this logic produced results inconsistent with the paper's hypothesis. As shown below (`tables_propofol_BAD`), C-state percentage *increases* with dose instead of decreasing — the opposite of the expected clinical trend:
+The paper states that Poisson input conductance covaries with the AMPA conductances (`PYso→PYdr` and `TC→PYdr`) as propofol dose increases. Implementing this logic produced results inconsistent with the paper's hypothesis. As shown below (`tables_propofol_BAD`), C-state percentage *increases* with dose instead of decreasing, which is the opposite of the expected clinical trend:
 
 ```
-TABLE 1 (BAD) — varying Poisson conductance, as described in the paper
+TABLE 1 (BAD): varying Poisson conductance, as described in the paper
 gTC = gPY   mean C-state %   std %
 0.0020       28.66           25.23
 0.0040       30.41           29.55
@@ -789,10 +789,10 @@ gTC = gPY   mean C-state %   std %
 0.0120       67.40           23.91     ← C-state increases with dose (wrong)
 ```
 
-Table 2 in the paper uses a fixed Poisson conductance of 0.004 mS/cm². Applying a fixed value of 0.005 mS/cm² (the original propofol-state value) to *both* tables restores the expected behavior — C-state proportion decreases monotonically with increasing dose:
+Table 2 in the paper uses a fixed Poisson conductance of 0.004 mS/cm². Applying a fixed value of 0.005 mS/cm² (the original propofol-state value) to *both* tables restores the expected behavior: the C-state proportion decreases monotonically with increasing dose:
 
 ```
-TABLE 1 (CORRECTED) — fixed Poisson conductance = 0.005 mS/cm²
+TABLE 1 (CORRECTED): fixed Poisson conductance = 0.005 mS/cm²
 gTC = gPY   mean C-state %   std %
 0.0020       63.42           21.51
 0.0040       36.55           29.90
@@ -801,7 +801,7 @@ gTC = gPY   mean C-state %   std %
 0.0100        5.71           15.15
 0.0120        2.87            9.55     ← C-state decreases with dose (correct)
 
-TABLE 2 (CORRECTED) — fixed Poisson conductance = 0.005 mS/cm²
+TABLE 2 (CORRECTED): fixed Poisson conductance = 0.005 mS/cm²
 gTC \ gPY    0.0040        0.0060        0.0080        0.0100
 0.0040     38.7±29.9     32.7±33.9     24.2±27.1     22.1±28.2
 0.0060     26.4±32.2     22.8±29.1     14.0±25.9     11.2±20.9
@@ -818,7 +818,7 @@ This suggests that the AMPA conductance change alone is sufficient to model prop
 - Original paper: [Rapid thalamocortical network switching mediated by cortical synchronization underlies propofol-induced EEG signatures: a biophysical model](https://doi.org/10.1152/jn.00068.2022)
 - Original DynaSim code: [soplata-2023-thalcort-code](https://github.com/asoplata/soplata-2023-thalcort-code)
 - Simulators: [NEURON / CoreNEURON](https://github.com/neuronsimulator/nrn), [Brian2](https://briansimulator.org/) / [brian2cuda](https://github.com/brian-team/brian2cuda), [Jaxley](https://github.com/jaxleyverse/jaxley) on [JAX](https://github.com/jax-ml/jax)
-- The model was translated from DynaSim to NEURON, Brian2 and Jaxley with new analysis and optimization scripts. Code refactoring and documentation were assisted by **Gemini Pro** and **Claude** along with some parts of this README ;)
+- The model was translated from DynaSim to NEURON, Brian2 and Jaxley with new analysis and optimization scripts. Code refactoring and documentation were assisted by **Gemini Pro** along with some parts of this README ;)
 - Complete model with data: [thalamocortical-propofol-soplata23-drive](https://drive.google.com/file/d/1dj6pCTzdF7-JF-nQTx-jgqLy_QSZEy24/view?usp=sharing)
 
 ---
@@ -836,4 +836,4 @@ Feel free to open an issue or reach out directly if you encounter problems durin
 
 ## License
 
-This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for details.
+This project is licensed under the **MIT License**. See the [LICENSE](LICENSE) file for details.
