@@ -1,10 +1,10 @@
 NEURON {
     POINT_PROCESS IKNa
-    :POINTER v_pre             : Access presynaptic voltage from PYdr (from target_var)
     NONSPECIFIC_CURRENT iKNa  : Only iKNa affects postsynaptic v
-    RANGE gKNa, EKNa, concNaIC, concNaNoiseIC, alphaNa, RPump, eqNa, v_pre
-    RANGE gNa, ENa, gNaP, ENaP, phi_Na, areaPYdr, areaPYso, area_post
-    RANGE concNa, hNalocal, iNa_local, iNaP_local  : State and local currents
+    RANGE gKNa, EKNa, concNaIC, concNaNoiseIC, alphaNa, RPump, eqNa
+    RANGE ina_soma, ina_dend  : Sodium current densities received from PYso and PYdr mechanisms
+    RANGE area_soma, area_dend  : Compartment areas (cm2) set dynamically from Python
+    RANGE concNa  : Sodium concentration state variable (exposed for initialization)
 }
 
 UNITS {
@@ -25,119 +25,100 @@ PARAMETER {
     alphaNa = 10000 (mM/mA/ms)  : Adjusted for NEURON units
     RPump = 0.018 (mM/ms)
     eqNa = 9.5 (mM)
-    : Sodium channel parameters (for iNa_local)
-    gNa = 0.05 (S/cm2)
-    ENa = 55 (mV)
-    : Persistent sodium channel parameters (for iNaP_local)
-    gNaP = 0.0000686 (S/cm2)
-    ENaP = 55 (mV)
-    phi_Na = 4  : Temperature scaling factor
-    areaPYdr = 0.00035 (cm2)
-    areaPYso = 0.00015 (cm2)
-    area_post = 0.00015 (cm2) : Postsynaptic neuron area
+    : Compartment areas (cm2); set dynamically from Python using segment.area() * 1e-8
+    area_soma = 1.0 (cm2)
+    area_dend = 1.0 (cm2)
     mm = 1 (mM)
 }
 
 ASSIGNED {
-    v (mV)  : Postsynaptic voltage (PYso)
-    v_pre (mV)  : Presynaptic voltage (PYdr)
-    iKNa (nA)  : Current affecting v
-    iNa_local (mA/cm2)  : Local Na+ current for concNa calculation
-    iNaP_local (mA/cm2)  : Local persistent Na+ current for concNa calculation
-    : Local Na+ channel gating (for iNa_local)
-    Minf_Na_local (1)
-    alphaM_Na_local (/ms)
-    betaM_Na_local (/ms)
-    alphaH_Na_local (/ms)
-    betaH_Na_local (/ms)
-    : Persistent Na+ channel gating (for iNaP_local)
-    Minf_NaP_local (1)
-    eqNaPumpTerm (1)
+    v (mV)  : Postsynaptic voltage (soma, where IKNa is placed)
+    iKNa (nA)  : Current affecting v (in nA for POINT_PROCESS)
+    ina_soma (mA/cm2)
+    ina_dend (mA/cm2)
+    eqNaPumpTerm (1)   : Equilibrium pump term (computed once in INITIAL)
 }
 
 STATE {
-    concNa (mM)  : Sodium concentration
-    hNalocal (1)  : Inactivation gate for local Na+ current
+    concNa (mM)  : Intracellular sodium concentration
 }
 
 INITIAL {
-    : Initialize with default values (can be overridden by Python)
+    : Initialize with default values (can be overridden by Python via syn.concNa = ...)
     concNa = concNa
-    hNalocal = hNalocal
-    
-    : Compute initial values for assigned variables
-    evaluate_fct(v)
+
+    : Compute the equilibrium pump term once (it's constant)
     eqNaPumpTerm = pow(eqNa, 3) / (pow(eqNa, 3) + pow(15 * mm, 3))
 }
 
 BREAKPOINT {
-    : Evaluate gating variables first
-    evaluate_fct(v)
-    
-    : Solve ODEs using derivimplicit (CVode compatible for complex equations)
+    : Solve the sodium concentration ODE using derivimplicit (required for cubic pump term)
     SOLVE states METHOD derivimplicit
-    
-    : Calculate local currents
-    iNa_local = gNa * Minf_Na_local * Minf_Na_local * Minf_Na_local * hNalocal * (v - ENa)
-    
-    : Persistent Na+ channel (presynaptic, PYdr)
-    iNaP_local = gNaP * Minf_NaP_local * Minf_NaP_local * Minf_NaP_local * (v_pre - ENaP)
-    
-    : K(Na) current (postsynaptic, PYso)
-    iKNa = gKNa * (0.37 / (1 + pow(38.7 * mm / concNa, 3.5))) * (v - EKNa) * 1e6 * area_post
+
+    : K(Na) current: depends on concNa and somatic voltage
+    : Output in nA (POINT_PROCESS convention): multiply by 1e6 * area_soma to convert S/cm2 * mV to nA
+    iKNa = gKNa * (0.37 / (1 + pow(38.7 * mm / concNa, 3.5))) * (v - EKNa) * 1e6 * area_soma
 }
 
 DERIVATIVE states {
     LOCAL pumpTerm, eqPumpTerm
-    
-    : hNalocal dynamics
-    hNalocal' = phi_Na * (alphaH_Na_local * (1 - hNalocal) - betaH_Na_local * hNalocal)
-    
+
     : Sodium concentration dynamics
+    : Na+ influx from somatic Na channels (ina_soma) and dendritic persistent Na channels (ina_dend),
+    : each scaled by their respective compartment area.
+    : Pump term provides homeostatic restoration toward equilibrium concentration.
     eqPumpTerm = pow(eqNa, 3) / (pow(eqNa, 3) + pow(15 * mm, 3))
     pumpTerm = pow(concNa, 3) / (pow(concNa, 3) + pow(15 * mm, 3))
-    
-    concNa' = -alphaNa * (areaPYso * iNa_local + areaPYdr * iNaP_local) - RPump * (pumpTerm - eqPumpTerm)
-}
 
-PROCEDURE evaluate_fct(v (mV)) {
-    : Local Na+ channel (postsynaptic, PYso)
-    alphaM_Na_local = 0.1 * (v + 33) / (1 - exp(-(v + 33) / 10))
-    betaM_Na_local = 4 * exp(-(v + 53.7) / 12)
-    Minf_Na_local = alphaM_Na_local / (alphaM_Na_local + betaM_Na_local)
-    alphaH_Na_local = 0.07 * exp(-(v + 50) / 10)
-    betaH_Na_local = 1 / (1 + exp(-(v + 20) / 10))
-    
-    : Persistent Na+ channel (presynaptic, PYdr)
-    Minf_NaP_local = 1 / (1 + exp(-(v_pre + 55.7) / 7.7))
+    concNa' = -alphaNa * (area_soma * ina_soma + area_dend * ina_dend) - RPump * (pumpTerm - eqPumpTerm)
 }
 
 COMMENT
 ================================================================================
-IKNa - Sodium-dependent Potassium Current
+IKNa - Sodium-dependent Potassium Current (Optimized Version)
 
 This mechanism computes the K(Na) current based on intracellular sodium
 concentration, which is modulated by Na+ influx through voltage-gated
 and persistent sodium channels.
+
+OPTIMIZATION:
+In the previous version, this mechanism locally recalculated the somatic
+Na+ current (using alphaM, betaM, Minf, hNalocal gating variables) and
+the dendritic persistent Na+ current (using v_pre and Minf_NaP).
+This was redundant since both currents are already computed by the PYso
+and PYdr distributed mechanisms inserted into the soma and dendrite.
+
+The optimized version uses two RANGE variables (ina_soma and ina_dend)
+that receive the actual sodium current densities from PYso and PYdr
+via NEURON's source_var/target_var parallel transfer mechanism.
+This eliminates redundant gating calculations and ensures consistency
+between the currents driving voltage and the currents driving sodium
+concentration dynamics.
 
 SOLVE METHOD:
 Uses 'derivimplicit' instead of 'cnexp' because the concNa' equation
 contains cubic terms that are not compatible with cnexp. The derivimplicit
 method works well with CVode for complex, potentially stiff equations.
 
-POINTER v_pre:
-Receives presynaptic voltage from PYdr cell via target_var for computing
-the persistent sodium current contribution to sodium concentration.
+RANGE VARIABLES (ina_soma, ina_dend):
+These receive sodium current densities from PYso.iNa and PYdr.iNaP
+respectively, via source_var/target_var for MPI-safe parallel transfer.
+Each is scaled by its compartment area (area_soma, area_dend) to compute
+total Na+ influx into the intracellular pool.
 
 USAGE IN PYTHON:
-    syn = h.IKNa(pyso_cell.soma(0.5))
-    syn.gKNa = config.gKNa
-    syn.concNa = 12 + random * 3  # Initial sodium concentration
-    syn.hNalocal = 0.5 + random * 0.1  # Initial inactivation
-    # ... other parameters ...
-    
-    # Voltage transfer from PYdr
-    config.pc.target_var(syn, syn._ref_v_pre, pydr_src_gid + gid_offset)
+    # IKNa is created inside PYCell during cell construction
+    ikna = h.IKNa(cell.soma(0.5))
+    ikna.gKNa = config.current_state_params['gKNa']
+    ikna.area_soma = cell.soma(0.5).area() * 1e-8  # um2 to cm2
+    ikna.area_dend = cell.dend(0.5).area() * 1e-8  # um2 to cm2
+    ikna.concNa = 12 + random * 3  # Initial sodium concentration
+
+    # Wire sodium current densities via source_var/target_var
+    pc.source_var(cell.soma(0.5)._ref_iNa_PYso, soma_ina_gid, sec=cell.soma)
+    pc.source_var(cell.dend(0.5)._ref_iNaP_PYdr, dend_ina_gid, sec=cell.dend)
+    pc.target_var(ikna, ikna._ref_ina_soma, soma_ina_gid)
+    pc.target_var(ikna, ikna._ref_ina_dend, dend_ina_gid)
 
 ================================================================================
 ENDCOMMENT

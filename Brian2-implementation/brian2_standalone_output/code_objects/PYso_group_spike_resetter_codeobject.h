@@ -1,7 +1,0 @@
-#ifndef _INCLUDED_PYso_group_spike_resetter_codeobject
-#define _INCLUDED_PYso_group_spike_resetter_codeobject
-
-void _run_PYso_group_spike_resetter_codeobject();
-
-
-#endif

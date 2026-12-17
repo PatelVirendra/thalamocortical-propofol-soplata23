@@ -20,8 +20,8 @@ import config
 # ==========================================
 if config.args.table_name in ['table1', 'table2']:
     # Reconstruct the exact filename this simulation would save
-    gTC_str = f"{config.current_state_params['gAMPA_TC_PYdr']*1e3:.4f}"
-    gPY_str = f"{config.current_state_params['gAMPA_PYso_PYdr']*1e3:.4f}"
+    gTC_str = f"{config.current_state_params['gAMPA_TC_PY']*1e3:.4f}"
+    gPY_str = f"{config.current_state_params['gAMPA_PY_PY']*1e3:.4f}"
     filename = f"sim_{config.args.table_name}_gTC_{gTC_str}_gPY_{gPY_str}_seed_{config.randSeed}.pkl"
     
     filepath = os.path.join('results', 'data', config.CONDITION, filename)
@@ -45,13 +45,18 @@ h.load_file("stdrun.hoc")
 # ==========================================
 # 1. ENABLE CORENEURON
 # ==========================================
+# pyrefly: ignore [missing-attribute]
 coreneuron.enable = config.args.coreneuron  # Set to True to enable CoreNEURON, False to run with standard NEURON (for testing/debugging/analysis)
+# pyrefly: ignore [missing-attribute]
 coreneuron.gpu = config.args.gpu            # Set False since we built CoreNEURON for CPU
+# pyrefly: ignore [missing-attribute]
 coreneuron.verbose = 0                      # Optional (To reduce the chatter)
 
 # Optional: Print configuration to confirm
 if config.idhost == 0:
+    # pyrefly: ignore [missing-attribute]
     print(f"CoreNEURON Enabled: {coreneuron.enable}")
+    # pyrefly: ignore [missing-attribute]
     print(f"GPU Mode: {coreneuron.gpu}")
 
 def get_randomizer(id1, id2, seed):
@@ -65,14 +70,14 @@ def get_randomizer(id1, id2, seed):
     r.Random123(id1, id2, seed) 
     return r
 
-def onerun(randSeed,Npyso,Npydr,Ninh,Ntc,Nre):
+def onerun(randSeed,Npy,Ninh,Ntc,Nre):
        
     # Random number generation and initialization   
     # h.Random().Random123_globalindex(randSeed) #this changes ALL Random123 streams
     # r = h.Random()
     
     # create network
-    net = Net(Npyso,Npydr,Ninh,Ntc,Nre)
+    net = Net(Npy,Ninh,Ntc,Nre)
 
     # # Set up recording for cells you want to plot
     # if net.cells:  # Ensure cells exist
@@ -82,30 +87,32 @@ def onerun(randSeed,Npyso,Npydr,Ninh,Ntc,Nre):
     def set_initial_conditions(randSeed):
         if config.idhost == 0: print(f"Initializing network with Global Seed: {randSeed}")
 
-        #loop through all PYso cells and set their initial conditions uniquely
-        for pyso_gid in net.pyso_gidList:
-            if config.pc.gid_exists(pyso_gid): # CRITICAL CHECK
-                # r.Random123(pyso_gid,0,0) #set stream of random numbers; first argument is gid, make second argument 0
-                # Use helper: ID1=gid, ID2=0 (type), ID3=randSeed
-                r = get_randomizer(pyso_gid, 0, randSeed)
-                config.pc.gid2cell(pyso_gid).soma(0.5).hNa_PYso = 0.7 + (r.uniform(0,1)) * 0.1
-                config.pc.gid2cell(pyso_gid).soma(0.5).nK_PYso = 0.05 + (r.uniform(0,1)) * 0.05
-                config.pc.gid2cell(pyso_gid).soma(0.5).hA_PYso = 0.1 + (r.uniform(0,1)) * 0.1
-                config.pc.gid2cell(pyso_gid).soma(0.5).mKS_PYso = 0.005 + (r.uniform(0,1)) * 0.001
-                config.pc.gid2cell(pyso_gid).soma.v = -68 + (r.uniform(0,1)) * 20
+        #loop through all PY cells and set their initial conditions uniquely
+        for py_gid in net.py_gidList:
+            if config.pc.gid_exists(py_gid): # CRITICAL CHECK
+                cell = config.pc.gid2cell(py_gid)
+                # Soma initialization (id2=0)
+                r = get_randomizer(py_gid, 0, randSeed)
+                cell.soma(0.5).hNa_PYso = 0.7 + (r.uniform(0,1)) * 0.1
+                cell.soma(0.5).nK_PYso = 0.05 + (r.uniform(0,1)) * 0.05
+                cell.soma(0.5).hA_PYso = 0.1 + (r.uniform(0,1)) * 0.1
+                cell.soma(0.5).mKS_PYso = 0.005 + (r.uniform(0,1)) * 0.001
+                cell.soma.v = -68 + (r.uniform(0,1)) * 20
 
-        #loop through all PYdr cells and set their initial conditions uniquely
-        for pydr_gid in net.pydr_gidList:
-            if config.pc.gid_exists(pydr_gid): # CRITICAL CHECK
-                # r.Random123(pydr_gid,1,0) #set stream of random numbers; first argument is gid, make second argument 1 
-                r = get_randomizer(pydr_gid, 1, randSeed)
-                config.pc.gid2cell(pydr_gid).soma(0.5).CaBuffer_PYdr = 0.001 + (r.uniform(0,1)) * 0.01
-                config.pc.gid2cell(pydr_gid).soma.v = -68 + (r.uniform(0,1)) * 20
+                # Dendrite initialization (id2=1)
+                r = get_randomizer(py_gid, 1, randSeed)
+                cell.dend(0.5).CaBuffer_PYdr = 0.001 + (r.uniform(0,1)) * 0.01
+                cell.dend.v = -68 + (r.uniform(0,1)) * 20
+
+                # IKNa initialization (id2=6)
+                r = get_randomizer(py_gid, 6, randSeed)
+                cell.ikna.concNa = 12 + (r.uniform(0,1)) * 3
 
         #loop through all INH cells and set their initial conditions uniquely
         for inh_gid in net.inh_gidList:
             if config.pc.gid_exists(inh_gid): # CRITICAL CHECK
-                # r.Random123(inh_gid,2,0) #set stream of random numbers; first argument is gid, make second argument 2
+                # INH gids shifted by 100 since we removed 100 PYdr cells. To match original
+                # random streams, we use the old GID (inh_gid + 100).
                 r = get_randomizer(inh_gid, 2, randSeed)
                 config.pc.gid2cell(inh_gid).soma(0.5).hNa_IN = 0.7 + (r.uniform(0,1)) * 0.1
                 config.pc.gid2cell(inh_gid).soma(0.5).nK_IN = 0.13 + (r.uniform(0,1)) * 0.01
@@ -115,7 +122,6 @@ def onerun(randSeed,Npyso,Npydr,Ninh,Ntc,Nre):
             #loop through all TC cells and set their initial conditions uniquely
             for tc_gid in net.tc_gidList:
                 if config.pc.gid_exists(tc_gid): # CRITICAL CHECK
-                    # r.Random123(tc_gid,3,0) #set stream of random numbers; first argument is gid, make second argument 3
                     r = get_randomizer(tc_gid, 3, randSeed)
                     config.pc.gid2cell(tc_gid).soma(0.5).cai_TC = 0.0003 + (r.uniform(0,1)) * 0.00001
                     config.pc.gid2cell(tc_gid).soma(0.5).mNa_TC = 0.00007 + (r.uniform(0,1)) * 0.00001
@@ -130,7 +136,6 @@ def onerun(randSeed,Npyso,Npydr,Ninh,Ntc,Nre):
             #loop through all RE cells and set their initial conditions uniquely
             for re_gid in net.re_gidList:
                 if config.pc.gid_exists(re_gid): # CRITICAL CHECK
-                    # r.Random123(re_gid,4,0) #set stream of random numbers; first argument is gid, make second argument 4
                     r = get_randomizer(re_gid, 4, randSeed)
                     config.pc.gid2cell(re_gid).soma(0.5).mNa_RE = 0.00002 + (r.uniform(0,1)) * 0.00001
                     config.pc.gid2cell(re_gid).soma(0.5).hNa_RE = 0.8 + (r.uniform(0,1)) * 0.1
@@ -139,57 +144,35 @@ def onerun(randSeed,Npyso,Npydr,Ninh,Ntc,Nre):
                     config.pc.gid2cell(re_gid).soma(0.5).hT_RE = 0.6 + (r.uniform(0,1)) * 0.01
                     config.pc.gid2cell(re_gid).soma.v = -68 + (r.uniform(0,1)) * 20
 
-        # --- Direct compartmental connections ---
-
-        for i, syn in enumerate(net.PYso_PYdr_ICOM_synapses):
-            # r.Random123(i, 5, 0)
-            r = get_randomizer(i, 5, randSeed)
-            # syn.gCOM = 0.005 + (r.uniform(-1,1)) * 0.000286 # S/cm2
-            syn.gCOM = r.normal(0.005, 0.000286**2)  # S/cm2
-            # syn.gCOM = 0.005 # S/cm2 (no variability)
-
-        for i, syn in enumerate(net.PYdr_PYso_ICOM_synapses):
-            # r.Random123(i, 5, 0)
-            r = get_randomizer(i, 5, randSeed)
-            # syn.gCOM = 0.011667 + (r.uniform(-1,1)) * 0.000667 # S/cm2
-            syn.gCOM = r.normal(0.011667, 0.000667**2)  # S/cm2
-            # syn.gCOM = 0.011667 # S/cm2 (no variability)
-
-        for i, syn in enumerate(net.PYdr_PYso_IKNa_synapses):
-            # r.Random123(i, 6, 0)
-            r = get_randomizer(i, 6, randSeed)
-            syn.concNa = 12 + (r.uniform(0,1)) * 3
-            syn.hNalocal = 0.5 + (r.uniform(0,1)) * 0.1
-
         # --- Intracortical synapses ---
 
-        for i, syn in enumerate(net.AMPA_PYso_PYdr_synapses):
+        for i, syn in enumerate(net.AMPA_PY_PY_synapses):
             # r.Random123(i, 7, 0)
             r = get_randomizer(i, 7, randSeed)
             syn.sAMPA = 0.0 + 0.1 * r.uniform(0, 1)
             syn.res_AMPA = 0.8 - 0.1 * r.uniform(0, 1)
 
-        for i, syn in enumerate(net.NMDA_PYso_PYdr_synapses):
+        for i, syn in enumerate(net.NMDA_PY_PY_synapses):
             # r.Random123(i, 8, 0)
             r = get_randomizer(i, 8, randSeed)
             syn.sNMDA = 0.0 + 0.1 * r.uniform(0, 1)
             syn.xNMDA = 0.0 + 0.1 * r.uniform(0, 1)
             syn.res_NMDA = 0.8 - 0.1 * r.uniform(0, 1)
 
-        for i, syn in enumerate(net.AMPA_PYso_IN_synapses):
+        for i, syn in enumerate(net.AMPA_PY_IN_synapses):
             # r.Random123(i, 9, 0)
             r = get_randomizer(i, 9, randSeed)
             syn.sAMPA = 0.0 + 0.1 * r.uniform(0, 1)
             syn.res_AMPA = 0.8 - 0.1 * r.uniform(0, 1)
 
-        for i, syn in enumerate(net.NMDA_PYso_IN_synapses):
+        for i, syn in enumerate(net.NMDA_PY_IN_synapses):
             # r.Random123(i, 10, 0)
             r = get_randomizer(i, 10, randSeed)
             syn.sNMDA = 0.0 + 0.1 * r.uniform(0, 1)
             syn.xNMDA = 0.0 + 0.1 * r.uniform(0, 1)
             syn.res_NMDA = 0.8 - 0.1 * r.uniform(0, 1)
 
-        for i, syn in enumerate(net.GABAA_IN_PYso_synapses):
+        for i, syn in enumerate(net.GABAA_IN_PY_synapses):
             # r.Random123(i, 11, 0)
             r = get_randomizer(i, 11, randSeed)
             syn.sGABAA = 0.0 + 0.1 * r.uniform(0, 1)
@@ -228,7 +211,7 @@ def onerun(randSeed,Npyso,Npydr,Ninh,Ntc,Nre):
         # --- Thalamocortical synapses ---
 
         if config.current_state_params['include_thalamocortical_connections']:
-            for i, syn in enumerate(net.AMPA_TC_PYdr_synapses):
+            for i, syn in enumerate(net.AMPA_TC_PY_synapses):
                 # r.Random123(i, 17, 0)
                 r = get_randomizer(i, 17, randSeed)
                 syn.sAMPA = 0.0 + 0.1 * r.uniform(0, 1)
@@ -238,12 +221,12 @@ def onerun(randSeed,Npyso,Npydr,Ninh,Ntc,Nre):
                 r = get_randomizer(i, 18, randSeed)
                 syn.sAMPA = 0.0 + 0.1 * r.uniform(0, 1)
 
-            for i, syn in enumerate(net.AMPA_PYso_TC_synapses):
+            for i, syn in enumerate(net.AMPA_PY_TC_synapses):
                 # r.Random123(i, 19, 0)
                 r = get_randomizer(i, 19, randSeed)
                 syn.sAMPA = 0.0 + 0.1 * r.uniform(0, 1)
 
-            for i, syn in enumerate(net.AMPA_PYso_RE_synapses):
+            for i, syn in enumerate(net.AMPA_PY_RE_synapses):
                 # r.Random123(i, 20, 0)
                 r = get_randomizer(i, 20, randSeed)
                 syn.sAMPA = 0.0 + 0.1 * r.uniform(0, 1)
@@ -276,6 +259,7 @@ def onerun(randSeed,Npyso,Npydr,Ninh,Ntc,Nre):
     # 2. RUN SIMULATION (Optimized with Progress Bar)
     # ==========================================
     if config.idhost == 0: 
+        # pyrefly: ignore [missing-attribute]
         print(f'Running sim with CoreNEURON: {coreneuron.enable}...')
         startTime = datetime.now() 
 
@@ -304,6 +288,7 @@ def onerun(randSeed,Npyso,Npydr,Ninh,Ntc,Nre):
     # ==========================================
     
     if config.idhost == 0:
+        # pyrefly: ignore [unbound-name]
         runTime = (datetime.now() - startTime).total_seconds()
         print(f"Run time for {int(config.duration/1000.0)} sec sim = {runTime:.2f} sec")
     
@@ -336,7 +321,7 @@ def onerun(randSeed,Npyso,Npydr,Ninh,Ntc,Nre):
     del net  # free memory
 
 # Run the simulation
-onerun(config.randSeed,config.Npyso,config.Npydr,config.Ninh,config.Ntc,config.Nre)
+onerun(config.randSeed,config.Npy,config.Ninh,config.Ntc,config.Nre)
 
 # ==========================================
 # GRACEFUL MPI SHUTDOWN

@@ -14,21 +14,20 @@ import numpy as np
 from netcon import netcon_nearest_neighbors
 # import matplotlib.pyplot as pyplot
 h('load_file("stdgui.hoc")') #need this instead of import gui to get the simulation to be reproducible and not give an LFP flatline
-from cells import Cell, PYsoCell, PYdrCell, INCell, TCCell, RECell   
+from cells import Cell, PYCell, INCell, TCCell, RECell   
 
 class Net:
     """Creates network with prescribed number of each species of neurons (using parallelContext).
     Also ncludes methods to gather and plot spikes
     """
-    def __init__(self, Npyso, Npydr, Ninh, Ntc, Nre):
+    def __init__(self, Npy, Ninh, Ntc, Nre):
 
-        self.Npyso=Npyso                 #number of pyramidal cells
-        self.Npydr=Npydr                 #number of pyramidal cellss
+        self.Npy = Npy                 #number of pyramidal cells
         self.Ninh=Ninh                   #number of inhibitory cortical cells
         self.Ntc=Ntc                     #number of thalamic cells
         self.Nre=Nre                     #number of reticular cells
 
-        self.N = Npyso+Npydr+Ninh+Ntc+Nre     # total number of cells in network
+        self.N = Npy+Ninh+Ntc+Nre     # total number of cells in network
         self.cells = []                       # List of Cell objects in the net
         self.nclist = []                      # List of NetCon in the net
         self.tVec = h.Vector()                # spike time of all cells on this processor
@@ -37,7 +36,7 @@ class Net:
         # # New: Add EEG recording vectors
         # self.eeg_time_vec = None
         # self.eeg_signal_vec = None
-        # self.pydr_cells = []  # Store PYdr cell objects directly
+        # self.py_cells = []  # Store PYdr cell objects directly
 
         self.createNet()                      # Actually build the net
         
@@ -134,22 +133,19 @@ class Net:
         
     def setGids(self):
         self.gidList = []
-        self.pyso_gidList = []
-        self.pydr_gidList = []
+        self.py_gidList = []
         self.inh_gidList = []
         self.tc_gidList = []
         self.re_gidList = []
 
         #### Round-robin counting. Each host as an id from 0 to nhost - 1.
-        for i in range(config.idhost, self.N, config.nhost): #start with idhost, count by nhost until you get to total number of neurons (so if idhost=2 and nhost=4, the list contains [2,6,10...])
+        for i in range(config.idhost, self.N, config.nhost):
             self.gidList.append(i)
-            if i<self.Npyso:
-                self.pyso_gidList.append(i)
-            elif(self.Npyso <= i < self.Npyso+self.Npydr):
-                self.pydr_gidList.append(i)
-            elif(self.Npyso+self.Npydr <= i < self.Npyso+self.Npydr+self.Ninh):
+            if i < self.Npy:
+                self.py_gidList.append(i)
+            elif self.Npy <= i < self.Npy + self.Ninh:
                 self.inh_gidList.append(i)
-            elif(self.Npyso+self.Npydr+self.Ninh <= i < self.Npyso+self.Npydr+self.Ninh+self.Ntc):
+            elif self.Npy + self.Ninh <= i < self.Npy + self.Ninh + self.Ntc:
                 self.tc_gidList.append(i)
             else:
                 self.re_gidList.append(i)
@@ -161,16 +157,13 @@ class Net:
         for gid in self.gidList:  # Loop over cells in this node/host
             cell = None  # Initialize to None
             
-            if gid < self.Npyso:
-                cell = PYsoCell(gid)  # create pyramidal cell soma
+            if gid < self.Npy:
+                cell = PYCell(gid)  # create multicompartment pyramidal cell
                 
-            elif self.Npyso <= gid < self.Npyso + self.Npydr:
-                cell = PYdrCell(gid)  # create pyramidal cell dendrite
-                
-            elif self.Npyso + self.Npydr <= gid < self.Npyso + self.Npydr + self.Ninh:
+            elif self.Npy <= gid < self.Npy + self.Ninh:
                 cell = INCell(gid)  # create inhibitory cell
                 
-            elif self.Npyso + self.Npydr + self.Ninh <= gid < self.Npyso + self.Npydr + self.Ninh + self.Ntc:
+            elif self.Npy + self.Ninh <= gid < self.Npy + self.Ninh + self.Ntc:
                 # Create TC cells only if thalamus is included in this condition
                 if config.current_state_params['include_thalamus']:
                     cell = TCCell(gid)
@@ -214,15 +207,24 @@ class Net:
         # # Set up the transfer of presynaptic voltages for each cell type using gid_offset to distinguish it from the regular cell gids.    
         gid_offset = self.N
 
-        # Transfer the PYso presynaptic voltages
-        for pyso_gid in self.pyso_gidList:
-            cell = config.pc.gid2cell(pyso_gid)
-            config.pc.source_var(cell.soma(0.5)._ref_v, pyso_gid + gid_offset, sec=cell.soma)
+        # Transfer the PY presynaptic voltages
+        for py_gid in self.py_gidList:
+            cell = config.pc.gid2cell(py_gid)
+            config.pc.source_var(cell.soma(0.5)._ref_v, py_gid + gid_offset, sec=cell.soma)
 
-        # Transfer the PYdr presynaptic voltages
-        for pydr_gid in self.pydr_gidList:
-            cell = config.pc.gid2cell(pydr_gid)
-            config.pc.source_var(cell.soma(0.5)._ref_v, pydr_gid + gid_offset, sec=cell.soma)
+            # --- IKNa sodium current wiring ---
+            # IKNa receives ina from soma and dendrite
+            # We use an offset of 2*gid_offset and 3*gid_offset for these currents
+            soma_ina_gid = py_gid + 2 * gid_offset
+            dend_ina_gid = py_gid + 3 * gid_offset
+            
+            # Publish local currents
+            config.pc.source_var(cell.soma(0.5)._ref_iNa_PYso, soma_ina_gid, sec=cell.soma)
+            config.pc.source_var(cell.dend(0.5)._ref_iNaP_PYdr, dend_ina_gid, sec=cell.dend)
+            
+            # Receive at IKNa
+            config.pc.target_var(cell.ikna, cell.ikna._ref_ina_soma, soma_ina_gid)
+            config.pc.target_var(cell.ikna, cell.ikna._ref_ina_dend, dend_ina_gid)
 
         # Transfer the IN presynaptic voltages
         for inh_gid in self.inh_gidList:
@@ -244,62 +246,6 @@ class Net:
         # CORTICAL CONNECTIONS (Always included)
         # ================================================================
 
-        ### More robust implementation of compartmental connections between PYso and PYdr ###
-        if config.idhost == 0:
-            print("Establishing PYso -> PYdr and PYdr -> PYso direct compartmental connections ...")
-
-        # --- PYso -> PYdr direct connections via ICOM ---
-
-        PYso_PYdr_conn = np.eye(self.Npyso)
-        # Extract sources and targets from the connectivity matrix
-        PYso_sources, PYdr_targets= np.where(PYso_PYdr_conn == 1)  # Get indices where conn[i, j] = 1
-        self.PYso_PYdr_ICOM_synapses = []
-        for src, tgt in zip(PYso_sources, PYdr_targets):
-            pyso_src_gid = src
-            pydr_tgt_gid = tgt + self.Npyso
-            if config.pc.gid_exists(pydr_tgt_gid):
-                pydr_cell = config.pc.gid2cell(pydr_tgt_gid)
-                icom_syn = h.ICOM(pydr_cell.soma(0.5))
-
-                # Set synapse parameters
-                icom_syn.area_post = pydr_cell.soma(0.5).area() * 1e-8 # um2 to cm2
-
-                # Store the synapses in the list
-                self.PYso_PYdr_ICOM_synapses.append(icom_syn)
-
-                # Presynaptic cell is local or remote
-                config.pc.target_var(icom_syn, icom_syn._ref_v_pre, pyso_src_gid + gid_offset)
-                # print(f"Connected PYso {pyso_src_gid} to PYdr {pydr_tgt_gid} via ICOM")
-
-        # --- PYdr -> PYso direct connections via ICOM and IKNa ---
-
-        PYdr_PYso_conn = np.eye(self.Npydr)
-        # Extract sources and targets from the connectivity matrix
-        PYdr_sources, PYso_targets= np.where(PYdr_PYso_conn == 1)  # Get indices where conn[i, j] = 1
-        self.PYdr_PYso_ICOM_synapses = []
-        self.PYdr_PYso_IKNa_synapses = []
-        for src, tgt in zip(PYdr_sources, PYso_targets):
-            pydr_src_gid = src + self.Npyso
-            pyso_tgt_gid = tgt
-            if config.pc.gid_exists(pyso_tgt_gid):
-                pyso_cell = config.pc.gid2cell(pyso_tgt_gid)
-                icom_syn = h.ICOM(pyso_cell.soma(0.5))
-                ikna_syn = h.IKNa(pyso_cell.soma(0.5))
-
-                # Set synapse parameters
-                icom_syn.area_post = pyso_cell.soma(0.5).area() * 1e-8 # um2 to cm2
-                ikna_syn.area_post = pyso_cell.soma(0.5).area() * 1e-8 # um2 to cm2
-                ikna_syn.gKNa = config.current_state_params['gKNa'] # S/cm^2
-
-                # Store the synapses in the list
-                self.PYdr_PYso_ICOM_synapses.append(icom_syn)
-                self.PYdr_PYso_IKNa_synapses.append(ikna_syn)
-
-                # Presynaptic cell is local or remote
-                config.pc.target_var(icom_syn, icom_syn._ref_v_pre, pydr_src_gid + gid_offset)
-                config.pc.target_var(ikna_syn, ikna_syn._ref_v_pre, pydr_src_gid + gid_offset)
-                # print(f"Connected PYdr {pydr_src_gid} to PYso {pyso_tgt_gid} via ICOM and IKNa")
-
         ### AMPAergic, NMDAergic, and GABAAergic intracortical connections ###
 
         Radius = 10
@@ -309,20 +255,20 @@ class Net:
             print("Establishing intracortical connections ...")
 
         # 1) Connect PYso -> PYdr with AMPAergic synapses
-        conn1 = netcon_nearest_neighbors(2 * Radius, self.Npyso, self.Npydr, Remove_Recurrent_Bool)
+        conn1 = netcon_nearest_neighbors(2 * Radius, self.Npy, self.Npy, Remove_Recurrent_Bool)
         sources1, targets1 = np.where(conn1 == 1)  # Get indices where conn[i, j] = 1
-        self.AMPA_PYso_PYdr_synapses = []
-        self.AMPA_PYso_PYdr_netcons = []
-        self.AMPA_PYso_PYdr_per_PYdr = [[] for _ in range(self.Npydr)]
+        self.AMPA_PY_PY_synapses = []
+        self.AMPA_PY_PY_netcons = []
+        self.AMPA_PY_PY_per_PY = [[] for _ in range(self.Npy)]
         for src, tgt in zip(sources1, targets1):
-            pyso_src_gid = src
-            pydr_tgt_gid = tgt + self.Npyso
-            if config.pc.gid_exists(pydr_tgt_gid):
-                pydr_cell = config.pc.gid2cell(pydr_tgt_gid)
-                syn = h.AMPAD(pydr_cell.soma(0.5))
-                syn.Npre = self.Npyso
-                syn.Npost = self.Npydr
-                syn.gAMPA = config.current_state_params['gAMPA_PYso_PYdr']
+            py_src_gid = src
+            py_tgt_gid = tgt
+            if config.pc.gid_exists(py_tgt_gid):
+                py_cell = config.pc.gid2cell(py_tgt_gid)
+                syn = h.AMPAD(py_cell.dend(0.5))
+                syn.Npre = self.Npy
+                syn.Npost = self.Npy
+                syn.gAMPA = config.current_state_params['gAMPA_PY_PY']
                 syn.EAMPA = 0
                 syn.alpha = 3.48
                 syn.tau = 2
@@ -331,9 +277,9 @@ class Net:
                 syn.release_time = config.release_time
                 syn.radius = 10
                 syn.remove_recurrent_bool = 1 if Remove_Recurrent_Bool else 0
-                syn.area_post = pydr_cell.soma(0.5).area() * 1e-8
-                self.AMPA_PYso_PYdr_synapses.append(syn)
-                self.AMPA_PYso_PYdr_per_PYdr[tgt].append(syn)
+                syn.area_post = py_cell.dend(0.5).area() * 1e-8
+                self.AMPA_PY_PY_synapses.append(syn)
+                self.AMPA_PY_PY_per_PY[tgt].append(syn)
 
                 # ==========================================================
                 # CRITICAL: Use OFFSET GID for voltage transfer (continuous)
@@ -341,34 +287,34 @@ class Net:
                 
                 # 1. The Analog Link (For Graded Activation - sAMPA/xNMDA)
                 # This drives the continuous Equation 1 in DERIVATIVE block
-                config.pc.target_var(syn, syn._ref_v_pre, pyso_src_gid + gid_offset)
+                config.pc.target_var(syn, syn._ref_v_pre, py_src_gid + gid_offset)
 
                 # 2. The Digital Link (For Depression - res_AMPA)
                 # This drives the NET_RECEIVE block to multiply by deprFactor
                 # Note: We MUST create a NetCon.
-                nc = config.pc.gid_connect(pyso_src_gid, syn)
+                nc = config.pc.gid_connect(py_src_gid, syn)
                 nc.threshold = config.threshold
                 nc.delay = 0.1      # Set a minimal delay to avoid zero-delay issues for parallel simulation
                 nc.weight[0] = 0     # Weight is unused in our MOD, so 0 is fine
 
-                self.AMPA_PYso_PYdr_netcons.append(nc)
-                # print(f"Process {config.idhost}: Connected PYso {pyso_src_gid} to PYdr {pydr_tgt_gid} with AMPA")
+                self.AMPA_PY_PY_netcons.append(nc)
+                # print(f"Process {config.idhost}: Connected PYso {py_src_gid} to PYdr {py_tgt_gid} with AMPA")
 
         # 2) Connect PYso -> PYdr with NMDAergic synapses
-        conn2 = netcon_nearest_neighbors(2 * Radius, self.Npyso, self.Npydr, Remove_Recurrent_Bool)
+        conn2 = netcon_nearest_neighbors(2 * Radius, self.Npy, self.Npy, Remove_Recurrent_Bool)
         sources2, targets2 = np.where(conn2 == 1)  # Get indices where conn[i, j] = 1
-        self.NMDA_PYso_PYdr_synapses = []
-        self.NMDA_PYso_PYdr_netcons = []
-        self.NMDA_PYso_PYdr_per_PYdr = [[] for _ in range(self.Npydr)]
+        self.NMDA_PY_PY_synapses = []
+        self.NMDA_PY_PY_netcons = []
+        self.NMDA_PY_PY_per_PY = [[] for _ in range(self.Npy)]
         for src, tgt in zip(sources2, targets2):
-            pyso_src_gid = src
-            pydr_tgt_gid = tgt + self.Npyso
-            if config.pc.gid_exists(pydr_tgt_gid):
-                pydr_cell = config.pc.gid2cell(pydr_tgt_gid)
-                syn = h.NMDAD(pydr_cell.soma(0.5))
-                syn.Npre = self.Npyso
-                syn.Npost = self.Npydr
-                syn.gNMDA = config.current_state_params['gNMDA_PYso_PYdr']
+            py_src_gid = src
+            py_tgt_gid = tgt
+            if config.pc.gid_exists(py_tgt_gid):
+                py_cell = config.pc.gid2cell(py_tgt_gid)
+                syn = h.NMDAD(py_cell.dend(0.5))
+                syn.Npre = self.Npy
+                syn.Npost = self.Npy
+                syn.gNMDA = config.current_state_params['gNMDA_PY_PY']
                 syn.ENMDA = 0
                 syn.alphaS = 0.5
                 syn.tauS = 100
@@ -379,9 +325,9 @@ class Net:
                 syn.release_time = config.release_time
                 syn.radius = 10
                 syn.remove_recurrent_bool = 1 if Remove_Recurrent_Bool else 0
-                syn.area_post = pydr_cell.soma(0.5).area() * 1e-8
-                self.NMDA_PYso_PYdr_synapses.append(syn)
-                self.NMDA_PYso_PYdr_per_PYdr[tgt].append(syn)
+                syn.area_post = py_cell.dend(0.5).area() * 1e-8
+                self.NMDA_PY_PY_synapses.append(syn)
+                self.NMDA_PY_PY_per_PY[tgt].append(syn)
 
                 # ==========================================================
                 # CRITICAL: Use OFFSET GID for voltage transfer (continuous)
@@ -389,37 +335,37 @@ class Net:
                 
                 # 1. The Analog Link (For Graded Activation - sAMPA/xNMDA)
                 # This drives the continuous Equation 1 in DERIVATIVE block
-                config.pc.target_var(syn, syn._ref_v_pre, pyso_src_gid + gid_offset)
+                config.pc.target_var(syn, syn._ref_v_pre, py_src_gid + gid_offset)
 
                 # 2. The Digital Link (For Depression - res_AMPA)
                 # This drives the NET_RECEIVE block to multiply by deprFactor
                 # Note: We MUST create a NetCon.
-                nc = config.pc.gid_connect(pyso_src_gid, syn)
+                nc = config.pc.gid_connect(py_src_gid, syn)
                 nc.threshold = config.threshold
                 nc.delay = 0.1      # Set a minimal delay to avoid zero-delay issues for parallel simulation
                 nc.weight[0] = 0     # Weight is unused in our MOD, so 0 is fine
 
-                self.NMDA_PYso_PYdr_netcons.append(nc)
-                # print(f"Process {config.idhost}: Connected PYso {pyso_src_gid} to PYdr {pydr_tgt_gid} with NMDA")
+                self.NMDA_PY_PY_netcons.append(nc)
+                # print(f"Process {config.idhost}: Connected PYso {py_src_gid} to PYdr {py_tgt_gid} with NMDA")
 
         # --- no need to remove recurrent connections for PYso -> IN and IN -> PYso since they are different cell populations ---
         Remove_Recurrent_Bool = False
 
         # 3) Connect PYso -> IN with AMPAergic synapses
-        conn3 = netcon_nearest_neighbors(2 * Radius, self.Npyso, self.Ninh, Remove_Recurrent_Bool)
+        conn3 = netcon_nearest_neighbors(2 * Radius, self.Npy, self.Ninh, Remove_Recurrent_Bool)
         sources3, targets3 = np.where(conn3 == 1)  # Get indices where conn[i, j] = 1
-        self.AMPA_PYso_IN_synapses = []
-        self.AMPA_PYso_IN_netcons = []
-        self.AMPA_PYso_IN_per_IN = [[] for _ in range(self.Ninh)]
+        self.AMPA_PY_IN_synapses = []
+        self.AMPA_PY_IN_netcons = []
+        self.AMPA_PY_IN_per_IN = [[] for _ in range(self.Ninh)]
         for src, tgt in zip(sources3, targets3):
-            pyso_src_gid = src
-            inh_tgt_gid = tgt + self.Npyso + self.Npydr
+            py_src_gid = src
+            inh_tgt_gid = tgt + self.Npy
             if config.pc.gid_exists(inh_tgt_gid):
                 inh_cell = config.pc.gid2cell(inh_tgt_gid)
                 syn = h.AMPAD(inh_cell.soma(0.5))
-                syn.Npre = self.Npyso
+                syn.Npre = self.Npy
                 syn.Npost = self.Ninh
-                syn.gAMPA = config.current_state_params['gAMPA_PYso_IN']
+                syn.gAMPA = config.current_state_params['gAMPA_PY_IN']
                 syn.EAMPA = 0
                 syn.alpha = 3.48
                 syn.tau = 2
@@ -429,8 +375,8 @@ class Net:
                 syn.radius = 10
                 syn.remove_recurrent_bool = 1 if Remove_Recurrent_Bool else 0
                 syn.area_post = inh_cell.soma(0.5).area() * 1e-8
-                self.AMPA_PYso_IN_synapses.append(syn)
-                self.AMPA_PYso_IN_per_IN[tgt].append(syn)
+                self.AMPA_PY_IN_synapses.append(syn)
+                self.AMPA_PY_IN_per_IN[tgt].append(syn)
 
                 # ==========================================================
                 # CRITICAL: Use OFFSET GID for voltage transfer (continuous)
@@ -438,34 +384,34 @@ class Net:
                 
                 # 1. The Analog Link (For Graded Activation - sAMPA/xNMDA)
                 # This drives the continuous Equation 1 in DERIVATIVE block
-                config.pc.target_var(syn, syn._ref_v_pre, pyso_src_gid + gid_offset)
+                config.pc.target_var(syn, syn._ref_v_pre, py_src_gid + gid_offset)
 
                 # 2. The Digital Link (For Depression - res_AMPA)
                 # This drives the NET_RECEIVE block to multiply by deprFactor
                 # Note: We MUST create a NetCon.
-                nc = config.pc.gid_connect(pyso_src_gid, syn)
+                nc = config.pc.gid_connect(py_src_gid, syn)
                 nc.threshold = config.threshold
                 nc.delay = 0.1      # Set a minimal delay to avoid zero-delay issues for parallel simulation
                 nc.weight[0] = 0     # Weight is unused in our MOD, so 0 is fine
 
-                self.AMPA_PYso_IN_netcons.append(nc)
-                # print(f"Process {config.idhost}: Connected PYso {pyso_src_gid} to IN {inh_tgt_gid} with AMPA")
+                self.AMPA_PY_IN_netcons.append(nc)
+                # print(f"Process {config.idhost}: Connected PYso {py_src_gid} to IN {inh_tgt_gid} with AMPA")
 
         # 4) Connect PYso -> IN with NMDAergic synapses
-        conn4 = netcon_nearest_neighbors(2 * Radius, self.Npyso, self.Ninh, Remove_Recurrent_Bool)
+        conn4 = netcon_nearest_neighbors(2 * Radius, self.Npy, self.Ninh, Remove_Recurrent_Bool)
         sources4, targets4 = np.where(conn4 == 1)  # Get indices where conn[i, j] = 1
-        self.NMDA_PYso_IN_synapses = []
-        self.NMDA_PYso_IN_netcons = []
-        self.NMDA_PYso_IN_per_IN = [[] for _ in range(self.Ninh)]
+        self.NMDA_PY_IN_synapses = []
+        self.NMDA_PY_IN_netcons = []
+        self.NMDA_PY_IN_per_IN = [[] for _ in range(self.Ninh)]
         for src, tgt in zip(sources4, targets4):
-            pyso_src_gid = src
-            inh_tgt_gid = tgt + self.Npyso + self.Npydr
+            py_src_gid = src
+            inh_tgt_gid = tgt + self.Npy
             if config.pc.gid_exists(inh_tgt_gid):
                 inh_cell = config.pc.gid2cell(inh_tgt_gid)
                 syn = h.NMDAD(inh_cell.soma(0.5))
-                syn.Npre = self.Npyso
+                syn.Npre = self.Npy
                 syn.Npost = self.Ninh
-                syn.gNMDA = config.current_state_params['gNMDA_PYso_IN']
+                syn.gNMDA = config.current_state_params['gNMDA_PY_IN']
                 syn.ENMDA = 0
                 syn.alphaS = 0.5
                 syn.tauS = 100
@@ -477,8 +423,8 @@ class Net:
                 syn.radius = 10
                 syn.remove_recurrent_bool = 1 if Remove_Recurrent_Bool else 0
                 syn.area_post = inh_cell.soma(0.5).area() * 1e-8
-                self.NMDA_PYso_IN_synapses.append(syn)
-                self.NMDA_PYso_IN_per_IN[tgt].append(syn)
+                self.NMDA_PY_IN_synapses.append(syn)
+                self.NMDA_PY_IN_per_IN[tgt].append(syn)
 
                 # ==========================================================
                 # CRITICAL: Use OFFSET GID for voltage transfer (continuous)
@@ -486,34 +432,34 @@ class Net:
                 
                 # 1. The Analog Link (For Graded Activation - sAMPA/xNMDA)
                 # This drives the continuous Equation 1 in DERIVATIVE block
-                config.pc.target_var(syn, syn._ref_v_pre, pyso_src_gid + gid_offset)
+                config.pc.target_var(syn, syn._ref_v_pre, py_src_gid + gid_offset)
 
                 # 2. The Digital Link (For Depression - res_AMPA)
                 # This drives the NET_RECEIVE block to multiply by deprFactor
                 # Note: We MUST create a NetCon.
-                nc = config.pc.gid_connect(pyso_src_gid, syn)
+                nc = config.pc.gid_connect(py_src_gid, syn)
                 nc.threshold = config.threshold
                 nc.delay = 0.1      # Set a minimal delay to avoid zero-delay issues for parallel simulation
                 nc.weight[0] = 0     # Weight is unused in our MOD, so 0 is fine
 
-                self.NMDA_PYso_IN_netcons.append(nc)
-                # print(f"Process {config.idhost}: Connected PYso {pyso_src_gid} to IN {inh_tgt_gid} with NMDA")
+                self.NMDA_PY_IN_netcons.append(nc)
+                # print(f"Process {config.idhost}: Connected PYso {py_src_gid} to IN {inh_tgt_gid} with NMDA")
 
         # 5) Connect IN -> PYso with GABAAergic synapses
-        conn5 = netcon_nearest_neighbors(2 * Radius, self.Ninh, self.Npyso, Remove_Recurrent_Bool)
+        conn5 = netcon_nearest_neighbors(2 * Radius, self.Ninh, self.Npy, Remove_Recurrent_Bool)
         sources5, targets5 = np.where(conn5 == 1)  # Get indices where conn[i, j] = 1
-        self.GABAA_IN_PYso_synapses = []
-        self.GABAA_IN_PYso_netcons = []
-        self.GABAA_IN_PYso_per_PYso = [[] for _ in range(self.Npyso)]
+        self.GABAA_IN_PY_synapses = []
+        self.GABAA_IN_PY_netcons = []
+        self.GABAA_IN_PY_per_PY = [[] for _ in range(self.Npy)]
         for src, tgt in zip(sources5, targets5):
-            inh_src_gid = src + self.Npyso + self.Npydr
-            pyso_tgt_gid = tgt
-            if config.pc.gid_exists(pyso_tgt_gid):
-                pyso_cell = config.pc.gid2cell(pyso_tgt_gid)
-                syn = h.GABAAD(pyso_cell.soma(0.5))
+            inh_src_gid = src + self.Npy
+            py_tgt_gid = tgt
+            if config.pc.gid_exists(py_tgt_gid):
+                py_cell = config.pc.gid2cell(py_tgt_gid)
+                syn = h.GABAAD(py_cell.soma(0.5))
                 syn.Npre = self.Ninh
-                syn.Npost = self.Npyso
-                syn.gGABAA = config.current_state_params['gGABAA_IN_PYso']
+                syn.Npost = self.Npy
+                syn.gGABAA = config.current_state_params['gGABAA_IN_PY']
                 syn.EGABAA = -70
                 syn.alpha = 1
                 syn.tauGABAA = 5
@@ -524,9 +470,9 @@ class Net:
                 syn.remove_recurrent_bool = 1 if Remove_Recurrent_Bool else 0
                 syn.propoCondMult = config.current_state_params['propoCondMult']
                 syn.propoTauMult = config.current_state_params['propoTauMult']
-                syn.area_post = pyso_cell.soma(0.5).area() * 1e-8
-                self.GABAA_IN_PYso_synapses.append(syn)
-                self.GABAA_IN_PYso_per_PYso[tgt].append(syn)
+                syn.area_post = py_cell.soma(0.5).area() * 1e-8
+                self.GABAA_IN_PY_synapses.append(syn)
+                self.GABAA_IN_PY_per_PY[tgt].append(syn)
 
                 # ==========================================================
                 # CRITICAL: Use OFFSET GID for voltage transfer (continuous)
@@ -544,8 +490,8 @@ class Net:
                 nc.delay = 0.1      # Set a minimal delay to avoid zero-delay issues for parallel simulation
                 nc.weight[0] = 0     # Weight is unused in our MOD, so 0 is fine
 
-                self.GABAA_IN_PYso_netcons.append(nc)
-                # print(f"Process {config.idhost}: Connected IN {inh_src_gid} to PYso {pyso_tgt_gid} with GABAA")
+                self.GABAA_IN_PY_netcons.append(nc)
+                # print(f"Process {config.idhost}: Connected IN {inh_src_gid} to PYso {py_tgt_gid} with GABAA")
 
         # --- We need to remove recurrent connections for IN -> IN to avoid self-inhibition ---
         Remove_Recurrent_Bool = True
@@ -557,8 +503,8 @@ class Net:
         self.GABAA_IN_IN_netcons = []
         self.GABAA_IN_IN_per_IN = [[] for _ in range(self.Ninh)]
         for src, tgt in zip(sources6, targets6):
-            inh_src_gid = src + self.Npyso + self.Npydr
-            inh_tgt_gid = tgt + self.Npyso + self.Npydr
+            inh_src_gid = src + self.Npy
+            inh_tgt_gid = tgt + self.Npy
             if config.pc.gid_exists(inh_tgt_gid):
                 inh_cell = config.pc.gid2cell(inh_tgt_gid)
                 syn = h.GABAAD(inh_cell.soma(0.5))
@@ -610,8 +556,8 @@ class Net:
             self.AMPA_TC_RE_synapses = []
             self.AMPA_TC_RE_per_RE = [[] for _ in range(self.Nre)]
             for src, tgt in zip(sources7, targets7):
-                tc_src_gid = src + self.Npyso + self.Npydr + self.Ninh
-                re_tgt_gid = tgt + self.Npyso + self.Npydr + self.Ninh + self.Ntc
+                tc_src_gid = src + self.Npy + self.Ninh
+                re_tgt_gid = tgt + self.Npy + self.Ninh + self.Ntc
                 if config.pc.gid_exists(re_tgt_gid):
                     re_cell = config.pc.gid2cell(re_tgt_gid)
                     syn = h.AMPA(re_cell.soma(0.5))
@@ -632,8 +578,8 @@ class Net:
             self.GABAA_RE_RE_synapses = []
             self.GABAA_RE_RE_per_RE = [[] for _ in range(self.Nre)]
             for src, tgt in zip(sources8, targets8):
-                re_src_gid = src + self.Npyso + self.Npydr + self.Ninh + self.Ntc
-                re_tgt_gid = tgt + self.Npyso + self.Npydr + self.Ninh + self.Ntc
+                re_src_gid = src + self.Npy + self.Ninh + self.Ntc
+                re_tgt_gid = tgt + self.Npy + self.Ninh + self.Ntc
                 if config.pc.gid_exists(re_tgt_gid):
                     re_cell = config.pc.gid2cell(re_tgt_gid)
                     syn = h.GABAA(re_cell.soma(0.5))
@@ -656,8 +602,8 @@ class Net:
             self.GABAA_RE_TC_synapses = []
             self.GABAA_RE_TC_per_TC = [[] for _ in range(self.Ntc)]
             for src, tgt in zip(sources9, targets9):
-                re_src_gid = src + self.Npyso + self.Npydr + self.Ninh + self.Ntc
-                tc_tgt_gid = tgt + self.Npyso + self.Npydr + self.Ninh
+                re_src_gid = src + self.Npy + self.Ninh + self.Ntc
+                tc_tgt_gid = tgt + self.Npy + self.Ninh
                 if config.pc.gid_exists(tc_tgt_gid):
                     tc_cell = config.pc.gid2cell(tc_tgt_gid)
                     syn = h.GABAA(tc_cell.soma(0.5))
@@ -680,8 +626,8 @@ class Net:
             self.GABAB_RE_TC_synapses = []
             self.GABAB_RE_TC_per_TC = [[] for _ in range(self.Ntc)]
             for src, tgt in zip(sources10, targets10):
-                re_src_gid = src + self.Npyso + self.Npydr + self.Ninh + self.Ntc
-                tc_tgt_gid = tgt + self.Npyso + self.Npydr + self.Ninh
+                re_src_gid = src + self.Npy + self.Ninh + self.Ntc
+                tc_tgt_gid = tgt + self.Npy + self.Ninh
                 if config.pc.gid_exists(tc_tgt_gid):
                     tc_cell = config.pc.gid2cell(tc_tgt_gid)
                     syn = h.GABAB(tc_cell.soma(0.5))
@@ -707,26 +653,26 @@ class Net:
                 print("Establishing thalamocortical connections ...")
 
             # 11) Connect TC -> PYdr with AMPAergic synapses
-            conn11 = netcon_nearest_neighbors(2 * Radius, self.Ntc, self.Npydr, Remove_Recurrent_Bool)
+            conn11 = netcon_nearest_neighbors(2 * Radius, self.Ntc, self.Npy, Remove_Recurrent_Bool)
             sources11, targets11 = np.where(conn11 == 1)  # Get indices where conn[i, j] = 1
-            self.AMPA_TC_PYdr_synapses = []
-            self.AMPA_TC_PYdr_per_PYdr = [[] for _ in range(self.Npydr)]
+            self.AMPA_TC_PY_synapses = []
+            self.AMPA_TC_PY_per_PY = [[] for _ in range(self.Npy)]
             for src, tgt in zip(sources11, targets11):
-                tc_src_gid = src + self.Npyso + self.Npydr + self.Ninh
-                pydr_tgt_gid = tgt + self.Npyso
-                if config.pc.gid_exists(pydr_tgt_gid):
-                    pydr_cell = config.pc.gid2cell(pydr_tgt_gid)
-                    syn = h.AMPA(pydr_cell.soma(0.5))
-                    syn.normalizing_factor = np.clip((2 * Radius + (1 - int(Remove_Recurrent_Bool))) / (self.Npydr / self.Ntc), 0, self.Ntc)
-                    syn.gAMPA = config.current_state_params['gAMPA_TC_PYdr']
+                tc_src_gid = src + self.Npy + self.Ninh
+                py_tgt_gid = tgt
+                if config.pc.gid_exists(py_tgt_gid):
+                    py_cell = config.pc.gid2cell(py_tgt_gid)
+                    syn = h.AMPA(py_cell.dend(0.5))
+                    syn.normalizing_factor = np.clip((2 * Radius + (1 - int(Remove_Recurrent_Bool))) / (self.Npy / self.Ntc), 0, self.Ntc)
+                    syn.gAMPA = config.current_state_params['gAMPA_TC_PY']
                     syn.EAMPA = 1
                     syn.alpha = 5
                     syn.tauAMPA = 2
-                    syn.area_post = pydr_cell.soma(0.5).area() * 1e-8
-                    self.AMPA_TC_PYdr_synapses.append(syn)
-                    self.AMPA_TC_PYdr_per_PYdr[tgt].append(syn)
+                    syn.area_post = py_cell.dend(0.5).area() * 1e-8
+                    self.AMPA_TC_PY_synapses.append(syn)
+                    self.AMPA_TC_PY_per_PY[tgt].append(syn)
                     config.pc.target_var(syn, syn._ref_v_pre, tc_src_gid + gid_offset)
-                    # print(f"Process {config.idhost}: Connected TC {tc_src_gid} to PYdr {pydr_tgt_gid} with AMPA")
+                    # print(f"Process {config.idhost}: Connected TC {tc_src_gid} to PYdr {py_tgt_gid} with AMPA")
 
             # 12) Connect TC -> IN with AMPAergic synapses
             conn12 = netcon_nearest_neighbors(2 * Radius, self.Ntc, self.Ninh, Remove_Recurrent_Bool)
@@ -734,8 +680,8 @@ class Net:
             self.AMPA_TC_IN_synapses = []
             self.AMPA_TC_IN_per_IN = [[] for _ in range(self.Ninh)]
             for src, tgt in zip(sources12, targets12):
-                tc_src_gid = src + self.Npyso + self.Npydr + self.Ninh
-                inh_tgt_gid = tgt + self.Npyso + self.Npydr
+                tc_src_gid = src + self.Npy + self.Ninh
+                inh_tgt_gid = tgt + self.Npy
                 if config.pc.gid_exists(inh_tgt_gid):
                     inh_cell = config.pc.gid2cell(inh_tgt_gid)
                     syn = h.AMPA(inh_cell.soma(0.5))
@@ -751,48 +697,48 @@ class Net:
                     # print(f"Process {config.idhost}: Connected TC {tc_src_gid} to IN {inh_tgt_gid} with AMPA")
 
             # 13) Connect PYso -> TC with AMPAergic synapses
-            conn13 = netcon_nearest_neighbors(2 * Radius, self.Npyso, self.Ntc, Remove_Recurrent_Bool)
+            conn13 = netcon_nearest_neighbors(2 * Radius, self.Npy, self.Ntc, Remove_Recurrent_Bool)
             sources13, targets13 = np.where(conn13 == 1)  # Get indices where conn[i, j] = 1
-            self.AMPA_PYso_TC_synapses = []
-            self.AMPA_PYso_TC_per_TC = [[] for _ in range(self.Ntc)]
+            self.AMPA_PY_TC_synapses = []
+            self.AMPA_PY_TC_per_TC = [[] for _ in range(self.Ntc)]
             for src, tgt in zip(sources13, targets13):
-                pyso_src_gid = src
-                tc_tgt_gid = tgt + self.Npyso + self.Npydr + self.Ninh
+                py_src_gid = src
+                tc_tgt_gid = tgt + self.Npy + self.Ninh
                 if config.pc.gid_exists(tc_tgt_gid):
                     tc_cell = config.pc.gid2cell(tc_tgt_gid)
                     syn = h.AMPA(tc_cell.soma(0.5))
-                    syn.normalizing_factor = np.clip((2 * Radius + (1 - int(Remove_Recurrent_Bool))) / (self.Ntc / self.Npyso), 0, self.Npyso)
-                    syn.gAMPA = config.current_state_params['gAMPA_PYso_TC']
+                    syn.normalizing_factor = np.clip((2 * Radius + (1 - int(Remove_Recurrent_Bool))) / (self.Ntc / self.Npy), 0, self.Npy)
+                    syn.gAMPA = config.current_state_params['gAMPA_PY_TC']
                     syn.EAMPA = 1
                     syn.alpha = 5
                     syn.tauAMPA = 2
                     syn.area_post = tc_cell.soma(0.5).area() * 1e-8
-                    self.AMPA_PYso_TC_synapses.append(syn)
-                    self.AMPA_PYso_TC_per_TC[tgt].append(syn)
-                    config.pc.target_var(syn, syn._ref_v_pre, pyso_src_gid + gid_offset)
-                    # print(f"Process {config.idhost}: Connected PYso {pyso_src_gid} to TC {tc_tgt_gid} with AMPA")
+                    self.AMPA_PY_TC_synapses.append(syn)
+                    self.AMPA_PY_TC_per_TC[tgt].append(syn)
+                    config.pc.target_var(syn, syn._ref_v_pre, py_src_gid + gid_offset)
+                    # print(f"Process {config.idhost}: Connected PYso {py_src_gid} to TC {tc_tgt_gid} with AMPA")
 
             # 14) Connect PYso -> RE with AMPAergic synapses
-            conn14 = netcon_nearest_neighbors(2 * Radius, self.Npyso, self.Nre, Remove_Recurrent_Bool)
+            conn14 = netcon_nearest_neighbors(2 * Radius, self.Npy, self.Nre, Remove_Recurrent_Bool)
             sources14, targets14 = np.where(conn14 == 1)  # Get indices where conn[i, j] = 1
-            self.AMPA_PYso_RE_synapses = []
-            self.AMPA_PYso_RE_per_RE = [[] for _ in range(self.Nre)]
+            self.AMPA_PY_RE_synapses = []
+            self.AMPA_PY_RE_per_RE = [[] for _ in range(self.Nre)]
             for src, tgt in zip(sources14, targets14):
-                pyso_src_gid = src
-                re_tgt_gid = tgt + self.Npyso + self.Npydr + self.Ninh + self.Ntc
+                py_src_gid = src
+                re_tgt_gid = tgt + self.Npy + self.Ninh + self.Ntc
                 if config.pc.gid_exists(re_tgt_gid):
                     re_cell = config.pc.gid2cell(re_tgt_gid)
                     syn = h.AMPA(re_cell.soma(0.5))
-                    syn.normalizing_factor = np.clip((2 * Radius + (1 - int(Remove_Recurrent_Bool))) / (self.Nre / self.Npyso), 0, self.Npyso)
-                    syn.gAMPA = config.current_state_params['gAMPA_PYso_RE']
+                    syn.normalizing_factor = np.clip((2 * Radius + (1 - int(Remove_Recurrent_Bool))) / (self.Nre / self.Npy), 0, self.Npy)
+                    syn.gAMPA = config.current_state_params['gAMPA_PY_RE']
                     syn.EAMPA = 1
                     syn.alpha = 5
                     syn.tauAMPA = 2
                     syn.area_post = re_cell.soma(0.5).area() * 1e-8
-                    self.AMPA_PYso_RE_synapses.append(syn)
-                    self.AMPA_PYso_RE_per_RE[tgt].append(syn)
-                    config.pc.target_var(syn, syn._ref_v_pre, pyso_src_gid + gid_offset)
-                    # print(f"Process {config.idhost}: Connected PYso {pyso_src_gid} to RE {re_tgt_gid} with AMPA")
+                    self.AMPA_PY_RE_synapses.append(syn)
+                    self.AMPA_PY_RE_per_RE[tgt].append(syn)
+                    config.pc.target_var(syn, syn._ref_v_pre, py_src_gid + gid_offset)
+                    # print(f"Process {config.idhost}: Connected PYso {py_src_gid} to RE {re_tgt_gid} with AMPA")
 
     def createPoissonInput(self):
         """Set up background Poisson inputs/noise for PYdr, TC, and RE cells."""
@@ -808,17 +754,17 @@ class Net:
         # Keep references to IClamps so they aren't garbage collected
         self.iclamp_list = []
         
-        for pydr_gid in self.pydr_gidList:
-            if config.pc.gid_exists(pydr_gid):
-                cell = config.pc.gid2cell(pydr_gid)
+        for py_gid in self.py_gidList:
+            if config.pc.gid_exists(py_gid):
+                cell = config.pc.gid2cell(py_gid)
                 
                 # 1. Create the current clamp
-                stim = h.IClamp(cell.soma(0.5))
+                stim = h.IClamp(cell.dend(0.5))
                 stim.delay = config.stim_start
                 stim.dur = config.stim_dur
                 
                 # 2. Calculate the surface area in cm^2
-                area_cm2 = cell.soma(0.5).area() * 1e-8
+                area_cm2 = cell.dend(0.5).area() * 1e-8
 
                 J_uA_cm2 = 0.0 # Default value, will be overwritten based on stim_type
                 # 3. Determine the current density (J) in uA/cm2
@@ -826,7 +772,7 @@ class Net:
                     J_uA_cm2 = 1.0 
                 elif config.stim_type == 'desync':
                     # Seed with gid to ensure parallel reproducibility
-                    np.random.seed(int(pydr_gid + config.randSeed))
+                    np.random.seed(int(py_gid + config.randSeed))
                     J_uA_cm2 = np.random.uniform(-1.0, 1.0)
                     
                 # 4. Convert to nA: I(nA) = J(uA/cm2) * Area(cm2) * 1000
@@ -855,6 +801,7 @@ class Net:
         if config.idhost==0: print('Gathering spikes ...')
         
         data = [None]*config.nhost
+        # pyrefly: ignore [unsupported-operation]
         data[0] = {'tVec': self.tVec, 'idVec': self.idVec}
         config.pc.barrier()
         gather=config.pc.py_alltoall(data)
@@ -874,11 +821,15 @@ class Net:
         # Extract local voltages into a dictionary mapping GID to numpy array
         local_v = {}
         for cell in self.cells:
-            # Appending .copy() ensures safe serialization across MPI!
-            local_v[cell.gid] = cell.soma_v_vec.as_numpy().copy() 
+            # We record SOMA voltage for the primary GID to match Brian2 implementation
+            local_v[cell.gid] = cell.soma_v_vec.as_numpy().copy().astype(np.float32)
+            
+            # For Pyramidal cells, also record dendrite for EEG computation
+            if cell.gid < self.Npy:
+                local_v[f'dend_{cell.gid}'] = cell.dend_v_vec.as_numpy().copy().astype(np.float32)
             
         # Get the global time vector, ensuring a safe copy
-        local_t = self.cells[0].tVec.as_numpy().copy() if self.cells else np.array([])
+        local_t = self.cells[0].tVec.as_numpy().copy().astype(np.float32) if self.cells else np.array([], dtype=np.float32)
 
         config.pc.barrier()
         # py_gather sends data from all ranks to rank 0
@@ -887,7 +838,7 @@ class Net:
         config.pc.barrier()
         
         self.all_voltages = {}
-        self.t_vec_global = np.array([])
+        self.t_vec_global = np.array([], dtype=np.float32)
         
         if config.idhost == 0:
             # Reconstruct the global dictionary of all cell voltages
@@ -914,65 +865,65 @@ class Net:
         ### Function to create a raster plot after gathering the spikes ###
         print('Plotting raster ...')
         # Indices for each cell type based on their ID ranges
-        pyso_indices = [i for i, val in enumerate(self.idVecAll) if val < self.Npyso]
-        pydr_indices = [i for i, val in enumerate(self.idVecAll) if self.Npyso <= val < self.Npyso + self.Npydr]
-        inh_indices = [i for i, val in enumerate(self.idVecAll) if self.Npyso + self.Npydr <= val < self.Npyso + self.Npydr + self.Ninh]
+        py_indices = [i for i, val in enumerate(self.idVecAll) if val < self.Npy]
+        
+        inh_indices = [i for i, val in enumerate(self.idVecAll) if self.Npy <= val < self.Npy + self.Ninh]
         if config.current_state_params['include_thalamus']:
-            tc_indices = [i for i, val in enumerate(self.idVecAll) if self.Npyso + self.Npydr + self.Ninh <= val < self.Npyso + self.Npydr + self.Ninh + self.Ntc]
-            re_indices = [i for i, val in enumerate(self.idVecAll) if self.Npyso + self.Npydr + self.Ninh + self.Ntc <= val < self.N]
+            tc_indices = [i for i, val in enumerate(self.idVecAll) if self.Npy + self.Ninh <= val < self.Npy + self.Ninh + self.Ntc]
+            re_indices = [i for i, val in enumerate(self.idVecAll) if self.Npy + self.Ninh + self.Ntc <= val < self.N]
 
         # Spike times and IDs for each cell type
-        pyso_tVec = [self.tVecAll[i] for i in pyso_indices]
-        pyso_id = [self.idVecAll[i] for i in pyso_indices]
-        pydr_tVec = [self.tVecAll[i] for i in pydr_indices]
-        pydr_id = [self.idVecAll[i] for i in pydr_indices]
+        py_tVec = [self.tVecAll[i] for i in py_indices]
+        py_id = [self.idVecAll[i] for i in py_indices]
+        
+        
         inh_tVec = [self.tVecAll[i] for i in inh_indices]
         inh_id = [self.idVecAll[i] for i in inh_indices]
         if config.current_state_params['include_thalamus']:
+            # pyrefly: ignore [unbound-name]
             tc_tVec = [self.tVecAll[i] for i in tc_indices]
             tc_id = [self.idVecAll[i] for i in tc_indices]
+            # pyrefly: ignore [unbound-name]
             re_tVec = [self.tVecAll[i] for i in re_indices]
             re_id = [self.idVecAll[i] for i in re_indices]
 
         import matplotlib.pyplot as plt
 
         if config.current_state_params['include_thalamus']:
-            # Create subplots: 5 rows (one per cell type), 1 column, share x-axis
-            fig, axes = plt.subplots(5, 1, figsize=(9.6, 10.8), sharex=True, constrained_layout=True)
+            # Create subplots: 4 rows (one per cell type), 1 column, share x-axis
+            fig, axes = plt.subplots(4, 1, figsize=(9.6, 10.8), sharex=True, constrained_layout=True)
         else:
-            # Create subplots: 3 rows (PYso, PYdr, IN), 1 column, share x-axis
-            fig, axes = plt.subplots(3, 1, figsize=(9.6, 6.48), sharex=True, constrained_layout=True)
+            # Create subplots: 2 rows (PY, IN), 1 column, share x-axis
+            fig, axes = plt.subplots(2, 1, figsize=(9.6, 6.48), sharex=True, constrained_layout=True)
 
         # List of cell types, their data, colors, and labels
         if config.current_state_params['include_thalamus']:
             cell_types = [
-                (pyso_tVec, pyso_id, 'black', 'PYso'),
-                (pydr_tVec, pydr_id, 'black', 'PYdr'),
+                (py_tVec, py_id, 'black', 'PY'),
                 (inh_tVec, inh_id, 'black', 'IN'),
+                # pyrefly: ignore [unbound-name]
                 (tc_tVec, tc_id, 'black', 'TC'),
+                # pyrefly: ignore [unbound-name]
                 (re_tVec, re_id, 'black', 'RE')
             ]
         else:
             cell_types = [
-                (pyso_tVec, pyso_id, 'black', 'PYso'),
-                (pydr_tVec, pydr_id, 'black', 'PYdr'),
+                (py_tVec, py_id, 'black', 'PY'),
                 (inh_tVec, inh_id, 'black', 'IN')
             ]
 
         # ID ranges for each cell type (for y-axis limits)
         if config.current_state_params['include_thalamus']:
             id_ranges = [
-                (0, self.Npyso),  # PYso: 0 to Npyso-1
-                (self.Npyso, self.Npyso + self.Npydr),  # PYdr: Npyso to Npyso+Npydr-1
-                (self.Npyso + self.Npydr, self.Npyso + self.Npydr + self.Ninh),  # IN
-                (self.Npyso + self.Npydr + self.Ninh, self.Npyso + self.Npydr + self.Ninh + self.Ntc),  # TC
-                (self.Npyso + self.Npydr + self.Ninh + self.Ntc, self.N)  # RE
+                (0, self.Npy),  # PY: 0 to Npy-1
+                (self.Npy, self.Npy + self.Ninh),  # IN
+                (self.Npy + self.Ninh, self.Npy + self.Ninh + self.Ntc),  # TC
+                (self.Npy + self.Ninh + self.Ntc, self.N)  # RE
             ]
         else:
             id_ranges = [
-                (0, self.Npyso),  # PYso: 0 to Npyso-1
-                (self.Npyso, self.Npyso + self.Npydr),  # PYdr: Npyso to Npyso+Npydr-1
-                (self.Npyso + self.Npydr, self.Npyso + self.Npydr + self.Ninh)  # IN
+                (0, self.Npy),  # PY: 0 to Npy-1
+                (self.Npy, self.Npy + self.Ninh)  # IN
             ]
 
         # Plot each cell type in its subplot
@@ -1022,22 +973,16 @@ class Net:
         # fig.suptitle('Propofol-Induced Network Activity', fontsize=10, y=0.995)
         
         # Save in multiple formats for journal submission
-        if config.CONDITION == 'wake':
-            base_filename = 'raster_plot_wake'
-        elif config.CONDITION == 'propofol':
-            base_filename = 'raster_plot_propofol'
-        elif config.CONDITION == 'cortex_only_swo':
-            base_filename = 'raster_plot_cortex_only_swo'
-        elif config.CONDITION == 'disconnected_thalamus':
-            base_filename = 'raster_plot_disconnected_thalamus'
-        elif config.CONDITION == 'propofol_mostly_c':
-            base_filename = 'raster_plot_propofol_mostly_c'
-        elif config.CONDITION == 'propofol_mostly_i':
-            base_filename = 'raster_plot_propofol_mostly_i'
+        base_filename = f'raster_plot_{config.CONDITION}'
+        
+        if config.stim_type != 'none':
+            base_filename += f'_{config.stim_type}'
         
         # High-resolution PNG for review/submission
+        # pyrefly: ignore [unbound-name]
         plt.savefig(f'{base_filename}.png', dpi=300, bbox_inches='tight', 
                 facecolor='white', edgecolor='none')
+        plt.savefig(f'{base_filename}.pdf', bbox_inches='tight')
         
         # # Vector format (EPS or PDF) - required by most journals
         # plt.savefig(f'{base_filename}.eps', bbox_inches='tight', 
@@ -1059,34 +1004,34 @@ class Net:
         print('Calculating and printing spike rates ...')
         
         # Indices for each cell type based on their ID ranges
-        pyso_indices = [i for i, val in enumerate(self.idVecAll) if val < self.Npyso]
-        pydr_indices = [i for i, val in enumerate(self.idVecAll) if self.Npyso <= val < self.Npyso + self.Npydr]
-        inh_indices = [i for i, val in enumerate(self.idVecAll) if self.Npyso + self.Npydr <= val < self.Npyso + self.Npydr + self.Ninh]
+        py_indices = [i for i, val in enumerate(self.idVecAll) if val < self.Npy]
+        
+        inh_indices = [i for i, val in enumerate(self.idVecAll) if self.Npy <= val < self.Npy + self.Ninh]
         if config.current_state_params['include_thalamus']:
-            tc_indices = [i for i, val in enumerate(self.idVecAll) if self.Npyso + self.Npydr + self.Ninh <= val < self.Npyso + self.Npydr + self.Ninh + self.Ntc]
-            re_indices = [i for i, val in enumerate(self.idVecAll) if self.Npyso + self.Npydr + self.Ninh + self.Ntc <= val < self.N]
+            tc_indices = [i for i, val in enumerate(self.idVecAll) if self.Npy + self.Ninh <= val < self.Npy + self.Ninh + self.Ntc]
+            re_indices = [i for i, val in enumerate(self.idVecAll) if self.Npy + self.Ninh + self.Ntc <= val < self.N]
 
         # Spike times for each cell type
-        pyso_tVec = [self.tVecAll[i] for i in pyso_indices]
-        pydr_tVec = [self.tVecAll[i] for i in pydr_indices]
+        py_tVec = [self.tVecAll[i] for i in py_indices]
+        
         inh_tVec = [self.tVecAll[i] for i in inh_indices]
         if config.current_state_params['include_thalamus']:
+            # pyrefly: ignore [unbound-name]
             tc_tVec = [self.tVecAll[i] for i in tc_indices]
+            # pyrefly: ignore [unbound-name]
             re_tVec = [self.tVecAll[i] for i in re_indices]
 
         # Number of cells in each type (from class attributes)
         if config.current_state_params['include_thalamus']:
             num_cells = {
-                'PYso': self.Npyso,
-                'PYdr': self.Npydr,
+                'PY': self.Npy,
                 'IN': self.Ninh,
                 'TC': self.Ntc,
-                'RE': self.N - (self.Npyso + self.Npydr + self.Ninh + self.Ntc)
+                'RE': self.N - (self.Npy + self.Ninh + self.Ntc)
             }
         else:
             num_cells = {
-                'PYso': self.Npyso,
-                'PYdr': self.Npydr,
+                'PY': self.Npy,
                 'IN': self.Ninh
             }
 
@@ -1100,16 +1045,16 @@ class Net:
         # List of cell types and their spike times
         if config.current_state_params['include_thalamus']:
             cell_types = [
-                ('PYso', pyso_tVec),
-                ('PYdr', pydr_tVec),
+                ('PY', py_tVec),
                 ('IN', inh_tVec),
+                # pyrefly: ignore [unbound-name]
                 ('TC', tc_tVec),
+                # pyrefly: ignore [unbound-name]
                 ('RE', re_tVec)
             ]
         else:
             cell_types = [
-                ('PYso', pyso_tVec),
-                ('PYdr', pydr_tVec),
+                ('PY', py_tVec),
                 ('IN', inh_tVec)
             ]
 
@@ -1136,8 +1081,7 @@ class Net:
             # 1. Base data package (Metadata and Spikes are always saved)
             dataSave = {
                 'network_params': {
-                    'Npyso': self.Npyso,
-                    'Npydr': self.Npydr,
+                    'Npy': self.Npy,
                     'Ninh': self.Ninh,
                     'Ntc': self.Ntc,
                     'Nre': self.Nre,
@@ -1146,8 +1090,8 @@ class Net:
                     'stim_start': config.stim_start,
                     'stim_dur': config.stim_dur,
                     'seed': config.randSeed, # Track the independent trial
-                    'gAMPA_PY_PY': config.current_state_params['gAMPA_PYso_PYdr'],
-                    'gAMPA_TC_PY': config.current_state_params['gAMPA_TC_PYdr'],
+                    'gAMPA_PY_PY': config.current_state_params['gAMPA_PY_PY'],
+                    'gAMPA_TC_PY': config.current_state_params['gAMPA_TC_PY'],
                     # Add flag status to metadata for tracking
                     'recorded_voltages': config.record_voltages 
                 },
@@ -1160,12 +1104,13 @@ class Net:
             # 2. Conditionally compute EEG and append voltages
             if config.record_voltages:
                 eeg_signal = np.zeros_like(self.t_vec_global)
-                pydr_start = self.Npyso
-                pydr_end = self.Npyso + self.Npydr
+                pydr_start = 0
+                pydr_end = self.Npy
                 
                 for gid in range(pydr_start, pydr_end):
-                    if gid in self.all_voltages:
-                        eeg_signal += self.all_voltages[gid]
+                    dend_key = f'dend_{gid}'
+                    if dend_key in self.all_voltages:
+                        eeg_signal += self.all_voltages[dend_key]
                 
                 dataSave['voltages'] = self.all_voltages
                 dataSave['eeg'] = {
@@ -1177,27 +1122,34 @@ class Net:
                 print(" -> Included minimal raster data only.")
             
             # 3. Create directory structure and save
-            if config.CONDITION in ['propofol_mostly_c', 'propofol_mostly_i'] and config.stim_type == 'none':
-                condition_dir = output_base_dir  # Save directly in base directory for minimal conditions
-            else:
-                condition_dir = os.path.join(output_base_dir, config.CONDITION)
+            stim_subfolder = 'no_stimulus' if config.stim_type == 'none' else 'stimulus'
+            condition_dir = os.path.join(output_base_dir, config.CONDITION, stim_subfolder)
             os.makedirs(condition_dir, exist_ok=True)
             
-            # 4. Generate a unique filename using a timestamp
-            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-
-            # Custom filename formatting based on the run type
-            if config.args.table_name in ['table1', 'table2']:
-                # Format: sim_table1_gTC_0.004_gPY_0.004_seed_1.pkl
-                gTC_str = f"{config.current_state_params['gAMPA_TC_PYdr']*1e3:.4f}"
-                gPY_str = f"{config.current_state_params['gAMPA_PYso_PYdr']*1e3:.4f}"
-                filename = f"sim_{config.args.table_name}_gTC_{gTC_str}_gPY_{gPY_str}_seed_{config.randSeed}.pkl"
-            elif config.CONDITION in ['propofol_mostly_c', 'propofol_mostly_i']:
-                filename = f"sim_{config.CONDITION}_{config.stim_type}_{int(config.stim_start)}_{timestamp}.pkl"
+            if hasattr(config.args, 'output_file') and config.args.output_file is not None:
+                filepath = config.args.output_file
+                parent_dir = os.path.dirname(filepath)
+                if parent_dir:
+                    os.makedirs(parent_dir, exist_ok=True)
             else:
-                filename = f'sim_data_{config.CONDITION}_{timestamp}.pkl'
+                # 4. Generate a unique filename using a timestamp
+                timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
 
-            filepath = os.path.join(condition_dir, filename)
+                # Custom filename formatting based on the run type
+                if config.args.table_name in ['table1', 'table2']:
+                    # Format: sim_table1_gTC_0.004_gPY_0.004_seed_1.pkl
+                    gTC_str = f"{config.current_state_params['gAMPA_TC_PY']*1e3:.4f}"
+                    gPY_str = f"{config.current_state_params['gAMPA_PY_PY']*1e3:.4f}"
+                    filename = f"sim_{config.args.table_name}_gTC_{gTC_str}_gPY_{gPY_str}_seed_{config.randSeed}.pkl"
+                else:
+                    # Use 'sim' prefix for mostly_c/i, 'sim_data' for others (preserving original convention)
+                    prefix = 'sim' if config.CONDITION in ['propofol_mostly_c', 'propofol_mostly_i'] else 'sim_data'
+                    filename = f"{prefix}_{config.CONDITION}"
+                    if config.stim_type != 'none':
+                        filename += f"_{config.stim_type}_{int(config.stim_start)}"
+                    filename += f"_{timestamp}.pkl"
+
+                filepath = os.path.join(condition_dir, filename)
             
             with open(filepath, 'wb') as f:
                 pickle.dump(dataSave, f)

@@ -65,8 +65,8 @@ DERIVATIVE states {
     sAMPA' = alpha / (1 + exp(-(v_pre - 20) / 2)) - sAMPA / tau
 
     : 2. Continuous Recovery
-    :res_AMPA' = (1 - res_AMPA) / tauRes
-    res_AMPA' = (1 - res_AMPA) / tauRes + spike_activity * (-(1 - res_AMPA) / tauRes + (deprFactor * res_AMPA - res_AMPA) / dt)
+    res_AMPA' = (1 - res_AMPA) / tauRes
+    :res_AMPA' = (1 - res_AMPA) / tauRes + spike_activity * (-(1 - res_AMPA) / tauRes + (deprFactor * res_AMPA - res_AMPA) / dt)
 }
 
 : --- NET_RECEIVE BLOCK ---
@@ -74,13 +74,13 @@ DERIVATIVE states {
 : We ignore the weight 'w' because our conductance is defined by gAMPA param.
 NET_RECEIVE(w) {
     : Apply instantaneous depression
-    :res_AMPA = res_AMPA * deprFactor
-    if (flag == 0) {  : External event (presynaptic spike)
-        spike_activity = 1  : "up" event
-        net_send(release_time, 1)            : Schedule "down" event
-    } else if (flag == 1) {  : Self-event for "down"
-        spike_activity = 0  : "down" event
-    }
+    res_AMPA = res_AMPA * deprFactor
+    :if (flag == 0) {  : External event (presynaptic spike)
+    :    spike_activity = 1  : "up" event
+    :    net_send(release_time, 1)            : Schedule "down" event
+    :} else if (flag == 1) {  : Self-event for "down"
+    :    spike_activity = 0  : "down" event
+    :}
 }
 
 FUNCTION clip(x, lo, hi) {

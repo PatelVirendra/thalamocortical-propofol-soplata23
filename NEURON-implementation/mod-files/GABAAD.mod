@@ -65,19 +65,19 @@ DERIVATIVE states {
     sGABAA' = alpha / (1 + exp(-(v_pre - 20) / 2)) - sGABAA / (tauGABAA * propoTauMult)
 
     : Continuous Recovery
-    :res_GABAA' = (1 - res_GABAA) / tauRes
-    res_GABAA' = (1 - res_GABAA) / tauRes + spike_activity * (-(1 - res_GABAA) / tauRes + (deprFactor * res_GABAA - res_GABAA) / dt)
+    res_GABAA' = (1 - res_GABAA) / tauRes
+    :res_GABAA' = (1 - res_GABAA) / tauRes + spike_activity * (-(1 - res_GABAA) / tauRes + (deprFactor * res_GABAA - res_GABAA) / dt)
 }
 
 NET_RECEIVE(w) {
     : Apply instantaneous depression on spike arrival
-    :res_GABAA = res_GABAA * deprFactor
-    if (flag == 0) {  : External event (presynaptic spike)
-        spike_activity = 1  : "up" event
-        net_send(release_time, 1)            : Schedule "down" event
-    } else if (flag == 1) {  : Self-event for "down"
-        spike_activity = 0  : "down" event
-    }
+    res_GABAA = res_GABAA * deprFactor
+    :if (flag == 0) {  : External event (presynaptic spike)
+    :    spike_activity = 1  : "up" event
+    :    net_send(release_time, 1)            : Schedule "down" event
+    :} else if (flag == 1) {  : Self-event for "down"
+    :    spike_activity = 0  : "down" event
+    :}
 }
 
 FUNCTION clip(x, lo, hi) {

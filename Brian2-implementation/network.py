@@ -39,6 +39,7 @@ class Net:
 
     def __init__(self):
         self.params = config.current_state_params
+        self.include_cortex = True # Cortex is always included in this model
         self._build()
 
     # =========================================================================
@@ -49,14 +50,10 @@ class Net:
         """Instantiate all groups, synapses, and monitors."""
         p = self.params
 
-        # --- Cell groups ---
-        (self.PYdr_group,
-         self.poisson_stim_PYdr,
-         self.poisson_syn_PYdr) = cells.make_PYdr_group(p)
-
-        self.PYso_group = cells.make_PYso_group(p)
-
-        self.IN_group = cells.make_IN_group(p)
+        # Create Neuron Groups
+        if self.include_cortex:
+            self.PY_group, self.poisson_stim_PY, self.poisson_syn_PY = cells.make_PY_group(self.params)
+            self.IN_group = cells.make_IN_group(self.params)
 
         if p['include_thalamus']:
             (self.TC_group,
@@ -68,24 +65,13 @@ class Net:
              self.poisson_syn_RE) = cells.make_RE_group(p)
 
         # --- Compartmental / non-synaptic connections ---
-        self.ICOM_PYdr_PYso, self.ICOM_PYso_PYdr = synapses.make_ICOM(
-            self.PYdr_group, self.PYso_group)
-        self.IKNa_PYso_PYdr = synapses.make_IKNa(
-            self.PYdr_group, self.PYso_group)
-
-        # --- Intracortical synapses ---
-        self.IAMPA_PYso_PYdr = synapses.make_IAMPA_PYso_PYdr(
-            self.PYso_group, self.PYdr_group, p)
-        self.INMDA_PYso_PYdr = synapses.make_INMDA_PYso_PYdr(
-            self.PYso_group, self.PYdr_group, p)
-        self.IAMPA_PYso_IN   = synapses.make_IAMPA_PYso_IN(
-            self.PYso_group, self.IN_group, p)
-        self.INMDA_PYso_IN   = synapses.make_INMDA_PYso_IN(
-            self.PYso_group, self.IN_group, p)
-        self.IGABAA_IN_PYso  = synapses.make_IGABAA_IN_PYso(
-            self.IN_group, self.PYso_group, p)
-        self.IGABAA_IN_IN    = synapses.make_IGABAA_IN_IN(
-            self.IN_group, p)
+        if self.include_cortex:
+            self.IAMPA_PYso_PYdr = synapses.make_IAMPA_PYso_PYdr(self.PY_group, self.PY_group, self.params)
+            self.INMDA_PYso_PYdr = synapses.make_INMDA_PYso_PYdr(self.PY_group, self.PY_group, self.params)
+            self.IAMPA_PYso_IN   = synapses.make_IAMPA_PYso_IN(self.PY_group, self.IN_group, self.params)
+            self.INMDA_PYso_IN   = synapses.make_INMDA_PYso_IN(self.PY_group, self.IN_group, self.params)
+            self.IGABAA_IN_PYso  = synapses.make_IGABAA_IN_PYso(self.IN_group, self.PY_group, self.params)
+            self.IGABAA_IN_IN    = synapses.make_IGABAA_IN_IN(self.IN_group, p)
 
         # --- Intrathalamic & thalamocortical synapses ---
         if p['include_thalamus']:
@@ -99,68 +85,82 @@ class Net:
                 self.RE_group, self.TC_group, p)
 
         if p['include_thalamocortical_connections']:
-            self.IAMPA_TC_PYdr  = synapses.make_IAMPA_TC_PYdr(
-                self.TC_group, self.PYdr_group, p)
-            self.IAMPA_TC_IN    = synapses.make_IAMPA_TC_IN(
-                self.TC_group, self.IN_group, p)
-            self.IAMPA_PYso_TC  = synapses.make_IAMPA_PYso_TC(
-                self.PYso_group, self.TC_group, p)
-            self.IAMPA_PYso_RE  = synapses.make_IAMPA_PYso_RE(
-                self.PYso_group, self.RE_group, p)
+            self.IAMPA_TC_PYdr = synapses.make_IAMPA_TC_PYdr(self.TC_group, self.PY_group, self.params)
+            self.IAMPA_TC_IN   = synapses.make_IAMPA_TC_IN(self.TC_group, self.IN_group, self.params)
+            self.IAMPA_PYso_TC = synapses.make_IAMPA_PYso_TC(self.PY_group, self.TC_group, self.params)
+            self.IAMPA_PYso_RE = synapses.make_IAMPA_PYso_RE(self.PY_group, self.RE_group, self.params)
 
         # --- Spike and state monitors ---
         self._create_monitors()
+
+        # --- External Stimulus ---
+        self._createStims()
 
         # --- Assemble the Brian2 Network ---
         self._assemble_network()
 
     def _create_monitors(self):
         """Create spike monitors and (optionally) voltage state monitors."""
-        downsample_clock = b2.Clock(dt=config.record_interval)
-
-        # Spike monitors — always created
-        self.PYdr_spikemon = b2.SpikeMonitor(self.PYdr_group, name='PYdr_spikemon')
-        self.PYso_spikemon = b2.SpikeMonitor(self.PYso_group, name='PYso_spikemon')
-        self.IN_spikemon   = b2.SpikeMonitor(self.IN_group,   name='IN_spikemon')
+        # Spike monitors
+        if self.include_cortex:
+            self.PY_spikemon = b2.SpikeMonitor(self.PY_group)
+            self.IN_spikemon = b2.SpikeMonitor(self.IN_group)
+            
+            # Record both v_soma and v_dend for the PY group
+            self.PY_monitor = b2.StateMonitor(self.PY_group, ['v_soma', 'v_dend'], record=True, dt=config.record_interval)
+            self.IN_monitor = b2.StateMonitor(self.IN_group, 'v', record=True, dt=config.record_interval)
+            
         if self.params['include_thalamus']:
             self.TC_spikemon = b2.SpikeMonitor(self.TC_group, name='TC_spikemon')
             self.RE_spikemon = b2.SpikeMonitor(self.RE_group, name='RE_spikemon')
+            self.TC_monitor = b2.StateMonitor(self.TC_group, 'v', record=True, dt=config.record_interval, name='TC_monitor')
+            self.RE_monitor = b2.StateMonitor(self.RE_group, 'v', record=True, dt=config.record_interval, name='RE_monitor')
 
-        # Voltage state monitors — created only when --record_voltages is set
-        if config.record_voltages:
-            self.PYdr_monitor = b2.StateMonitor(
-                self.PYdr_group, 'v', record=True,
-                clock=downsample_clock, name='PYdr_monitor')
-            self.PYso_monitor = b2.StateMonitor(
-                self.PYso_group, 'v', record=True,
-                clock=downsample_clock, name='PYso_monitor')
-            self.IN_monitor = b2.StateMonitor(
-                self.IN_group, 'v', record=True,
-                clock=downsample_clock, name='IN_monitor')
-            if self.params['include_thalamus']:
-                self.TC_monitor = b2.StateMonitor(
-                    self.TC_group, 'v', record=True,
-                    clock=downsample_clock, name='TC_monitor')
-                self.RE_monitor = b2.StateMonitor(
-                    self.RE_group, 'v', record=True,
-                    clock=downsample_clock, name='RE_monitor')
+    def _createStims(self):
+        """Configure external current stimulus for Pyramidal cells."""
+        if not self.include_cortex:
+            return
+
+        dt = b2.defaultclock.dt
+        total_steps = int(np.ceil((config.duration + 100*b2.ms) / dt))
+        stim_array = np.zeros(total_steps)
+        
+        if config.stim_type != 'none':
+            print(f"Applying {config.stim_type} stimulus starting at {config.stim_start} ms for {config.CONDITION} condition...")
+            start_idx = int((config.stim_start * b2.ms) / dt)
+            dur_idx = int((config.stim_dur * b2.ms) / dt)
+            stim_array[start_idx:start_idx+dur_idx] = 1.0
+            
+        # Create TimedArray (base unit: amp/meter**2)
+        stim_func = b2.TimedArray(stim_array * (b2.uamp / b2.cm**2), dt=dt)
+        self.PY_group.namespace['stim_func'] = stim_func
+        
+        if config.stim_type == 'none':
+            self.PY_group.J_ext_scale = 0.0
+        elif config.stim_type == 'sync':
+            self.PY_group.J_ext_scale = 1.0
+        elif config.stim_type == 'desync':
+            scales = np.zeros(config.Npy)
+            for i in range(config.Npy):
+                # Ensure parallel reproducibility mirroring NEURON
+                np.random.seed(int(i + config.randSeed))
+                scales[i] = np.random.uniform(-1.0, 1.0)
+            self.PY_group.J_ext_scale = scales
+
 
     def _assemble_network(self):
         """Collect all Brian2 objects into a single Network instance."""
-        objs = [
-            # Cell groups
-            self.PYdr_group, self.PYso_group, self.IN_group,
-            # Poisson drives
-            self.poisson_stim_PYdr, self.poisson_syn_PYdr,
-            # Compartmental connections
-            self.ICOM_PYdr_PYso, self.ICOM_PYso_PYdr, self.IKNa_PYso_PYdr,
-            # Intracortical synapses
-            self.IAMPA_PYso_PYdr, self.INMDA_PYso_PYdr,
-            self.IAMPA_PYso_IN,   self.INMDA_PYso_IN,
-            self.IGABAA_IN_PYso,  self.IGABAA_IN_IN,
-            # Spike monitors
-            self.PYdr_spikemon, self.PYso_spikemon, self.IN_spikemon,
-        ]
+        objs = []
+        if self.include_cortex:
+            objs.extend([
+                self.PY_group, self.IN_group,
+                self.poisson_stim_PY, self.poisson_syn_PY,
+                self.IAMPA_PYso_PYdr, self.INMDA_PYso_PYdr,
+                self.IAMPA_PYso_IN, self.INMDA_PYso_IN,
+                self.IGABAA_IN_PYso, self.IGABAA_IN_IN,
+                self.PY_spikemon, self.IN_spikemon,
+                self.PY_monitor, self.IN_monitor
+            ])
 
         if self.params['include_thalamus']:
             objs += [
@@ -170,6 +170,7 @@ class Net:
                 self.IAMPA_TC_RE,   self.IGABAA_RE_RE,
                 self.IGABAA_RE_TC,  self.IGABAB_RE_TC,
                 self.TC_spikemon,   self.RE_spikemon,
+                self.TC_monitor,    self.RE_monitor
             ]
 
         if self.params['include_thalamocortical_connections']:
@@ -178,11 +179,6 @@ class Net:
                 self.IAMPA_PYso_TC, self.IAMPA_PYso_RE,
             ]
 
-        if config.record_voltages:
-            objs += [self.PYdr_monitor, self.PYso_monitor, self.IN_monitor]
-            if self.params['include_thalamus']:
-                objs += [self.TC_monitor, self.RE_monitor]
-
         self.network = b2.Network(*objs)
 
     # =========================================================================
@@ -190,35 +186,11 @@ class Net:
     # =========================================================================
 
     def run(self):
-        """
-        Run the simulation via the C++ standalone device.
- 
-        b2.seed() is called just before network.run() so that Brian2's
-        internal C++ PRNG — including the PoissonGroup spike trains — is
-        seeded deterministically.  Combined with the numpy-based
-        get_independent_draws() initialisation in cells.py / synapses.py,
-        this guarantees bit-identical results across runs with the same
-        --seed value.
-        """
         print(f"\nRunning simulation for {config.duration / b2.ms:.0f} ms ...")
- 
-        # --- Seed Brian2's C++ RNG with a fixed constant ---
-        # In NEURON, NetStim with noise=1 uses NEURON's internal Random[0],
-        # which is always initialised to the same default state at startup
-        # regardless of the --seed argument.  This means Poisson noise is
-        # IDENTICAL across all independent trials in NEURON; only the cell/
-        # synapse initial conditions (set via get_independent_draws) vary.
-        # To match this behaviour in Brian2, we seed the C++ PRNG with a
-        # fixed constant (0) rather than config.randSeed.  Using randSeed
-        # here would incorrectly make the Poisson spike trains differ between
-        # trials, which NEURON does not do. However, if it is somehow desired
-        # to have different Poisson spike trains for each seed then use:
-        # b2.seed(config.randSeed)
         b2.seed(0)
- 
         self.network.run(config.duration)
         b2.device.build(
-            directory='brian2_standalone_output',
+            directory=config.standalone_dir,
             compile=True,
             run=True,
             clean=True
@@ -234,24 +206,18 @@ class Net:
         Return flat (t_ms, gid) arrays for every cell type, ordered to match
         the NEURON gid numbering convention.
         """
-        Ns  = config.Npyso
-        Nd  = config.Npydr
-        Ni  = config.Ninh
-        Ntc = config.Ntc
-        Nre = config.Nre
-
         t_all, id_all = [], []
-
         def _add(mon, offset):
             t_all.extend((mon.t / b2.ms).tolist())
             id_all.extend((np.array(mon.i) + offset).tolist())
-
-        _add(self.PYso_spikemon, 0)
-        _add(self.PYdr_spikemon, Ns)
-        _add(self.IN_spikemon,   Ns + Nd)
+        
+        if self.include_cortex:
+            _add(self.PY_spikemon, 0)
+            _add(self.IN_spikemon, config.Npy)
+            
         if self.params['include_thalamus']:
-            _add(self.TC_spikemon, Ns + Nd + Ni)
-            _add(self.RE_spikemon, Ns + Nd + Ni + Ntc)
+            _add(self.TC_spikemon, config.Npy + config.Ninh)
+            _add(self.RE_spikemon, config.Npy + config.Ninh + config.Ntc)
 
         order   = np.argsort(t_all)
         t_arr   = np.array(t_all)[order]
@@ -263,7 +229,6 @@ class Net:
     # =========================================================================
 
     def plotRaster(self, output_dir='results'):
-        ### Function to create a raster plot after gathering the spikes ###
         print('Plotting raster ...')
         
         # 1. Fetch the flat arrays exactly as NEURON formats them
@@ -272,71 +237,54 @@ class Net:
         idVecAll = idVecAll_arr.tolist()
 
         # 2. Local variables for NEURON parity
-        Npyso = config.Npyso
-        Npydr = config.Npydr
+        Npy = config.Npy
         Ninh  = config.Ninh
         Ntc   = config.Ntc
         Nre   = config.Nre
-        N     = Npyso + Npydr + Ninh + Ntc + Nre
+        N     = Npy + Ninh + Ntc + Nre
 
         # Indices for each cell type based on their ID ranges
-        pyso_indices = [i for i, val in enumerate(idVecAll) if val < Npyso]
-        pydr_indices = [i for i, val in enumerate(idVecAll) if Npyso <= val < Npyso + Npydr]
-        inh_indices = [i for i, val in enumerate(idVecAll) if Npyso + Npydr <= val < Npyso + Npydr + Ninh]
-        if config.current_state_params['include_thalamus']:
-            tc_indices = [i for i, val in enumerate(idVecAll) if Npyso + Npydr + Ninh <= val < Npyso + Npydr + Ninh + Ntc]
-            re_indices = [i for i, val in enumerate(idVecAll) if Npyso + Npydr + Ninh + Ntc <= val < N]
+        py_indices = [i for i, val in enumerate(idVecAll) if val < Npy]
+        inh_indices = [i for i, val in enumerate(idVecAll) if Npy <= val < Npy + Ninh]
+        if self.params['include_thalamus']:
+            tc_indices = [i for i, val in enumerate(idVecAll) if Npy + Ninh <= val < Npy + Ninh + Ntc]
+            re_indices = [i for i, val in enumerate(idVecAll) if Npy + Ninh + Ntc <= val < N]
 
         # Spike times and IDs for each cell type
-        pyso_tVec = [tVecAll[i] for i in pyso_indices]
-        pyso_id = [idVecAll[i] for i in pyso_indices]
-        pydr_tVec = [tVecAll[i] for i in pydr_indices]
-        pydr_id = [idVecAll[i] for i in pydr_indices]
+        py_tVec = [tVecAll[i] for i in py_indices]
+        py_id = [idVecAll[i] for i in py_indices]
         inh_tVec = [tVecAll[i] for i in inh_indices]
         inh_id = [idVecAll[i] for i in inh_indices]
-        if config.current_state_params['include_thalamus']:
+        if self.params['include_thalamus']:
             tc_tVec = [tVecAll[i] for i in tc_indices]
             tc_id = [idVecAll[i] for i in tc_indices]
             re_tVec = [tVecAll[i] for i in re_indices]
             re_id = [idVecAll[i] for i in re_indices]
 
-        if config.current_state_params['include_thalamus']:
-            # Create subplots: 5 rows (one per cell type), 1 column, share x-axis
-            fig, axes = plt.subplots(5, 1, figsize=(9.6, 10.8), sharex=True, constrained_layout=True)
-        else:
-            # Create subplots: 3 rows (PYso, PYdr, IN), 1 column, share x-axis
-            fig, axes = plt.subplots(3, 1, figsize=(9.6, 6.48), sharex=True, constrained_layout=True)
-
-        # List of cell types, their data, colors, and labels
-        if config.current_state_params['include_thalamus']:
+        if self.params['include_thalamus']:
+            # Create subplots: 4 rows (one per cell type), 1 column, share x-axis
+            fig, axes = plt.subplots(4, 1, figsize=(9.6, 10.8), sharex=True, constrained_layout=True)
             cell_types = [
-                (pyso_tVec, pyso_id, 'black', 'PYso'),
-                (pydr_tVec, pydr_id, 'black', 'PYdr'),
+                (py_tVec, py_id, 'black', 'PY'),
                 (inh_tVec, inh_id, 'black', 'IN'),
                 (tc_tVec, tc_id, 'black', 'TC'),
                 (re_tVec, re_id, 'black', 'RE')
             ]
+            id_ranges = [
+                (0, Npy),  
+                (Npy, Npy + Ninh),  
+                (Npy + Ninh, Npy + Ninh + Ntc),  
+                (Npy + Ninh + Ntc, N)  
+            ]
         else:
+            fig, axes = plt.subplots(2, 1, figsize=(9.6, 6.48), sharex=True, constrained_layout=True)
             cell_types = [
-                (pyso_tVec, pyso_id, 'black', 'PYso'),
-                (pydr_tVec, pydr_id, 'black', 'PYdr'),
+                (py_tVec, py_id, 'black', 'PY'),
                 (inh_tVec, inh_id, 'black', 'IN')
             ]
-
-        # ID ranges for each cell type (for y-axis limits)
-        if config.current_state_params['include_thalamus']:
             id_ranges = [
-                (0, Npyso),  # PYso: 0 to Npyso-1
-                (Npyso, Npyso + Npydr),  # PYdr: Npyso to Npyso+Npydr-1
-                (Npyso + Npydr, Npyso + Npydr + Ninh),  # IN
-                (Npyso + Npydr + Ninh, Npyso + Npydr + Ninh + Ntc),  # TC
-                (Npyso + Npydr + Ninh + Ntc, N)  # RE
-            ]
-        else:
-            id_ranges = [
-                (0, Npyso),  # PYso: 0 to Npyso-1
-                (Npyso, Npyso + Npydr),  # PYdr: Npyso to Npyso+Npydr-1
-                (Npyso + Npydr, Npyso + Npydr + Ninh)  # IN
+                (0, Npy),  
+                (Npy, Npy + Ninh)  
             ]
 
         # Plot each cell type in its subplot
@@ -376,42 +324,59 @@ class Net:
         # --- Save and close ---
         
         os.makedirs(output_dir, exist_ok=True)
-        filepath = os.path.join(output_dir, f'raster_plot_{config.CONDITION}.png')
+        
+        base_filename = f'raster_plot_{config.CONDITION}'
+        if config.stim_type != 'none':
+            base_filename += f'_{config.stim_type}'
+            
+        filepath = os.path.join(output_dir, f'{base_filename}.png')
         plt.savefig(filepath, dpi=300, bbox_inches='tight', facecolor='white', edgecolor='none')
+        plt.savefig(filepath.replace('.png', '.pdf'), bbox_inches='tight')
         plt.close()
         
         print(f'Raster saved: {filepath}')
 
-    def plotVoltageTrace(self, cell_type, cell_idx, output_dir='results'):
-        monitors = {
-            'PYso': getattr(self, 'PYso_monitor', None),
-            'PYdr': getattr(self, 'PYdr_monitor', None),
-            'IN':   getattr(self, 'IN_monitor', None),
-            'TC':   getattr(self, 'TC_monitor', None),
-            'RE':   getattr(self, 'RE_monitor', None)
-        }
-        
-        monitor = monitors.get(cell_type)
-        if monitor is None:
-            print(f"Warning: No voltage monitor found for {cell_type}.")
-            return
+    def plotVoltageTrace(self, cell_type, cell_idx=0, ax=None, output_dir=None):
+        """
+        Plots the voltage trace of a single cell.
+        """
+        if ax is None:
+            fig, ax = plt.subplots(figsize=(10, 4))
+            show_plot = True if output_dir is None else False
+        else:
+            show_plot = False
+
+        if cell_type == 'PY':
+            t = self.PY_monitor.t / b2.ms
+            v_soma = self.PY_monitor.v_soma[cell_idx] / b2.mV
+            v_dend = self.PY_monitor.v_dend[cell_idx] / b2.mV
+            ax.plot(t, v_soma, label=f'PY[{cell_idx}] Soma', color='black', linewidth=0.5)
+            ax.plot(t, v_dend, label=f'PY[{cell_idx}] Dend', color='blue', linewidth=0.5, linestyle='--', alpha=0.7)
+        elif cell_type == 'IN':
+            t = self.IN_monitor.t / b2.ms
+            v = self.IN_monitor.v[cell_idx] / b2.mV
+            ax.plot(t, v, label=f'IN[{cell_idx}]', color='red', linewidth=0.5)
+        elif cell_type == 'TC':
+            t = self.TC_monitor.t / b2.ms
+            v = self.TC_monitor.v[cell_idx] / b2.mV
+            ax.plot(t, v, label=f'TC[{cell_idx}]', color='green', linewidth=0.5)
+        elif cell_type == 'RE':
+            t = self.RE_monitor.t / b2.ms
+            v = self.RE_monitor.v[cell_idx] / b2.mV
+            ax.plot(t, v, label=f'RE[{cell_idx}]', color='purple', linewidth=0.5)
             
-        t = monitor.t / b2.ms
-        v = monitor.v[cell_idx] / b2.mV
-        
-        plt.figure()
-        somaPlot = plt.plot(t, v, color='black')
-        plt.legend(somaPlot, ['soma'])
-        plt.xlabel('time (ms)')
-        plt.ylabel('mV')
-        plt.title(f'Cell {cell_type}[{cell_idx}] voltage trace')
-        
-        os.makedirs(output_dir, exist_ok=True)
-        filepath = os.path.join(output_dir, f'traces_cell_{cell_type}_{cell_idx}.png')
-        plt.savefig(filepath, bbox_inches='tight')
-        plt.close()
-        
-        print(f'Voltage trace saved: {filepath}')
+        ax.set_xlabel('Time (ms)')
+        ax.set_ylabel('Voltage (mV)')
+        ax.legend(loc='upper right')
+            
+        if show_plot:
+            plt.show()
+        elif output_dir is not None:
+            os.makedirs(output_dir, exist_ok=True)
+            filepath = os.path.join(output_dir, f'voltage_trace_{cell_type}_{cell_idx}_{config.CONDITION}.png')
+            ax.figure.savefig(filepath, dpi=300, bbox_inches='tight', facecolor='white', edgecolor='none')
+            plt.close(ax.figure)
+            print(f'Voltage trace saved: {filepath}')
 
     # =========================================================================
     # SPIKE RATE REPORTING
@@ -421,16 +386,17 @@ class Net:
         """Print mean population firing rates for each cell type."""
         sim_s = config.duration / b2.second
 
-        populations = [
-            ('PYso', self.PYso_spikemon, config.Npyso),
-            ('PYdr', self.PYdr_spikemon, config.Npydr),
-            ('IN',   self.IN_spikemon,   config.Ninh),
-        ]
+        populations = []
+        if self.include_cortex:
+            populations.extend([
+                ('PY', self.PY_spikemon, config.Npy),
+                ('IN', self.IN_spikemon, config.Ninh),
+            ])
         if self.params['include_thalamus']:
-            populations += [
+            populations.extend([
                 ('TC', self.TC_spikemon, config.Ntc),
                 ('RE', self.RE_spikemon, config.Nre),
-            ]
+            ])
 
         print('\n--- Population Firing Rates ---')
         for name, mon, n_cells in populations:
@@ -450,8 +416,7 @@ class Net:
 
         data = {
             'network_params': {
-                'Npyso'        : config.Npyso,
-                'Npydr'        : config.Npydr,
+                'Npy'          : config.Npy,
                 'Ninh'         : config.Ninh,
                 'Ntc'          : config.Ntc,
                 'Nre'          : config.Nre,
@@ -470,49 +435,68 @@ class Net:
             },
         }
 
-        if config.record_voltages:
+        if config.record_voltages and self.include_cortex:
             all_voltages = {}
-            Ns = config.Npyso
-            Nd = config.Npydr
+            # 1. PY cells (GIDs 0 to Npy-1)
+            for idx in range(config.Npy):
+                all_voltages[idx] = self.PY_monitor.v_soma[idx] / b2.mV
 
-            for idx in range(Ns):
-                all_voltages[idx] = self.PYso_monitor.v[idx] / b2.mV
+            # 2. IN cells (GIDs Npy to Npy + Ninh - 1)
+            for idx in range(config.Ninh):
+                gid = config.Npy + idx
+                all_voltages[gid] = self.IN_monitor.v[idx] / b2.mV
 
-            eeg_signal = np.zeros(len(self.PYdr_monitor.t))
-            for idx in range(Nd):
-                v_trace = self.PYdr_monitor.v[idx] / b2.mV
-                all_voltages[Ns + idx] = v_trace
+            # 3. Thalamic cells (if included)
+            if self.params['include_thalamus']:
+                # TC cells (GIDs Npy + Ninh to Npy + Ninh + Ntc - 1)
+                for idx in range(config.Ntc):
+                    gid = config.Npy + config.Ninh + idx
+                    all_voltages[gid] = self.TC_monitor.v[idx] / b2.mV
+                
+                # RE cells (GIDs Npy + Ninh + Ntc to Npy + Ninh + Ntc + Nre - 1)
+                for idx in range(config.Nre):
+                    gid = config.Npy + config.Ninh + config.Ntc + idx
+                    all_voltages[gid] = self.RE_monitor.v[idx] / b2.mV
+
+            eeg_signal = np.zeros(len(self.PY_monitor.t))
+            for idx in range(config.Npy):
+                v_trace = self.PY_monitor.v_dend[idx] / b2.mV
                 eeg_signal += v_trace
 
             data['voltages'] = all_voltages
             data['eeg'] = {
-                'time'  : self.PYdr_monitor.t / b2.ms,
+                'time'  : self.PY_monitor.t / b2.ms,
                 'signal': eeg_signal,
             }
             print(' -> Included full voltage arrays and computed EEG proxy.')
         else:
             print(' -> Included minimal raster data only.')
 
-        if config.CONDITION in ('propofol_mostly_c', 'propofol_mostly_i') \
-                and config.stim_type == 'none':
-            condition_dir = output_base_dir
+        # 3. Create directory structure and save
+        if hasattr(config.args, 'output_file') and config.args.output_file is not None:
+            filepath = config.args.output_file
+            parent_dir = os.path.dirname(filepath)
+            if parent_dir:
+                os.makedirs(parent_dir, exist_ok=True)
         else:
-            condition_dir = os.path.join(output_base_dir, config.CONDITION)
-        os.makedirs(condition_dir, exist_ok=True)
+            stim_subfolder = 'no_stimulus' if config.stim_type == 'none' else 'stimulus'
+            condition_dir = os.path.join(output_base_dir, config.CONDITION, stim_subfolder)
+            os.makedirs(condition_dir, exist_ok=True)
 
-        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-        if config.args.table_name in ('table1', 'table2'):
-            gTC = f"{self.params['gAMPA_TC_PYdr']*1e3:.4f}"
-            gPY = f"{self.params['gAMPA_PYso_PYdr']*1e3:.4f}"
-            filename = (f"sim_{config.args.table_name}"
-                        f"_gTC_{gTC}_gPY_{gPY}_seed_{config.randSeed}.pkl")
-        elif config.CONDITION in ('propofol_mostly_c', 'propofol_mostly_i'):
-            filename = (f"sim_{config.CONDITION}_{config.stim_type}"
-                        f"_{int(config.stim_start)}_{timestamp}.pkl")
-        else:
-            filename = f'sim_data_{config.CONDITION}_{timestamp}.pkl'
+            timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+            if config.args.table_name in ('table1', 'table2'):
+                gTC = f"{self.params['gAMPA_TC_PYdr']*1e3:.4f}"
+                gPY = f"{self.params['gAMPA_PYso_PYdr']*1e3:.4f}"
+                filename = (f"sim_{config.args.table_name}"
+                            f"_gTC_{gTC}_gPY_{gPY}_seed_{config.randSeed}.pkl")
+            else:
+                prefix = 'sim' if config.CONDITION in ['propofol_mostly_c', 'propofol_mostly_i'] else 'sim_data'
+                filename = f"{prefix}_{config.CONDITION}"
+                if config.stim_type != 'none':
+                    filename += f"_{config.stim_type}_{int(config.stim_start)}"
+                filename += f"_{timestamp}.pkl"
 
-        filepath = os.path.join(condition_dir, filename)
+            filepath = os.path.join(condition_dir, filename)
         with open(filepath, 'wb') as fh:
             pickle.dump(data, fh)
         print(f'Data saved → {filepath}')

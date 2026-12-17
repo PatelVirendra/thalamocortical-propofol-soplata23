@@ -36,9 +36,9 @@ from sklearn.preprocessing import StandardScaler
 
 # Feature extraction parameters (physics-determined, not tunable)
 # BIN_MS=5 → fs=200 Hz, Nyquist=100 Hz, fully resolves 8-20 Hz beta band
-WINDOW_MS = 2000.0   # PSD window length; 2 s gives 0.5 Hz freq resolution
-STEP_MS   = 100.0    # Stride between windows; controls temporal resolution
-BIN_MS    = 5.0      # Spike histogram bin width in ms
+WINDOW_MS = 1500.0   # PSD window length; 2 s gives 0.5 Hz freq resolution
+STEP_MS   = 200.0    # Stride between windows; controls temporal resolution
+BIN_MS    = 20.0      # Spike histogram bin width in ms
 
 # Burn-in period to discard from the start of every simulation (ms)
 # Network needs time to settle into its propofol dynamics before scoring
@@ -111,8 +111,8 @@ def build_ratio_series(pkl_path, window_ms=WINDOW_MS,
     """
     tVec, idVec, params = load_spikes(pkl_path)
 
-    # Isolate cortical pyramidal cells (PYso + PYdr) — the classification signal
-    py_end = params['Npyso'] + params['Npydr']
+    # Isolate cortical pyramidal cells (PY) — the classification signal
+    py_end = params['Npy']
     py_t   = tVec[idVec < py_end]
 
     fs       = 1000.0 / bin_ms   # effective sampling rate of spike rate signal
@@ -151,7 +151,28 @@ def build_ratio_series(pkl_path, window_ms=WINDOW_MS,
 # STEP 2: TRAIN HMM (once) OR LOAD FROM CACHE
 # ============================================================
 
-def train_hmm(ref_path, cache_path, n_iter=50):
+
+def resolve_reference_file(ref_dir, ref_name=None):
+    """
+    Return the path of the reference propofol simulation used to train the HMM.
+
+    If ``ref_name`` is given it is joined to ``ref_dir``; otherwise the most
+    recently modified ``sim_data_propofol_*.pkl`` in ``ref_dir`` is used.
+    Returns None when nothing is found (fine if a cached HMM already exists).
+    """
+    if ref_name:
+        return os.path.join(ref_dir, ref_name)
+    if not os.path.isdir(ref_dir):
+        return None
+    candidates = [os.path.join(ref_dir, f) for f in os.listdir(ref_dir)
+                  if f.startswith("sim_data_propofol_") and f.endswith(".pkl")]
+    if not candidates:
+        return None
+    newest = max(candidates, key=os.path.getmtime)
+    print(f"Using reference simulation: {newest}")
+    return newest
+
+def train_hmm(ref_path, cache_path, n_iter=10):
     """
     Fit a 2-state Gaussian HMM on the ratio timeseries of the reference
     simulation, then cache the result.  On subsequent calls the cache is
@@ -459,19 +480,28 @@ if __name__ == '__main__':
 
     parser = argparse.ArgumentParser(description="Generate Tables 1 and 2 from parameter sweeps.")
     parser.add_argument('--engine', type=str, default='NEURON-implementation',
-                        choices=['NEURON-implementation', 'Brian2-implementation'],
+                        choices=['NEURON-implementation', 'Brian2-implementation', 'Jaxley-implementation'],
                         help="Which simulator's data to analyze")
-    parser.add_argument('--ref', type=str, default="sim_data_propofol_20260314_014344.pkl",
-                        help="Filename of the reference simulation")
+    parser.add_argument('--ref', type=str, default=None,
+                        help="Filename of the reference propofol simulation in "
+                             "<engine>/results/data/propofol/no_stimulus/. "
+                             "Default: the most recent sim_data_propofol_*.pkl there.")
     args = parser.parse_args()
 
     # Dynamic paths based on engine choice
-    ref_file_path = os.path.join(args.engine, "results", "data", "propofol", args.ref)
-    table_dir_path = os.path.join(args.engine, "results", "data", "tables_propofol")
+    ref_dir = os.path.join(args.engine, "results", "data", "propofol", "no_stimulus")
+    ref_file_path = resolve_reference_file(ref_dir, args.ref)
+    table_dir_path = os.path.join(args.engine, "results", "data", "tables_propofol", "no_stimulus")
     model_cache = os.path.join(args.engine, "results", "models", "hmm_model.pkl")
 
     # Ensure the models directory exists for the cache
     os.makedirs(os.path.dirname(model_cache), exist_ok=True)
+    if not os.path.exists(model_cache) and (ref_file_path is None or not os.path.exists(ref_file_path)):
+        raise SystemExit(
+            f"No cached HMM at {model_cache} and no reference simulation found "
+            f"(looked for {ref_file_path or os.path.join(ref_dir, 'sim_data_propofol_*.pkl')}). "
+            f"Run a baseline 30 s propofol simulation first, or pass --ref <file>."
+        )
 
     # ----------------------------------------------------------
     # 1. Train HMM on reference file (or load from cache)

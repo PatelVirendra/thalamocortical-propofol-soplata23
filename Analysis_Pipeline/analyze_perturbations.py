@@ -40,9 +40,9 @@ from sklearn.preprocessing import StandardScaler
 
 # Feature extraction parameters — must match tables script exactly
 # so the ratio timeseries is on the same scale the HMM was trained on
-WINDOW_MS = 2000.0   # PSD window length (ms); 2s → 0.5 Hz freq resolution
-STEP_MS   = 100.0    # Stride between windows (ms)
-BIN_MS    = 5.0      # Spike bin width (ms); fs=200 Hz, Nyquist=100 Hz
+WINDOW_MS = 1500.0   # PSD window length (ms); 2s → 0.5 Hz freq resolution
+STEP_MS   = 200.0    # Stride between windows (ms)
+BIN_MS    = 20.0      # Spike bin width (ms); fs=200 Hz, Nyquist=100 Hz
 
 # Burn-in to discard from start of every simulation (ms)
 BURN_IN   = 5000.0
@@ -102,7 +102,7 @@ def build_ratio_series(pkl_path, window_ms=WINDOW_MS,
     Convert spike data into a sliding-window delta/beta spectral ratio
     timeseries over the entire post-burn-in simulation.
 
-    Each window ratio = integral(PSD, 0.5–4 Hz) / integral(PSD, 8–20 Hz).
+    Each window ratio = integral(PSD, 0.5-4 Hz) / integral(PSD, 8-20 Hz).
     High ratio → strong delta, synchronized → I-state.
     Low ratio  → flat spectrum, desynchronized → C-state.
 
@@ -125,7 +125,7 @@ def build_ratio_series(pkl_path, window_ms=WINDOW_MS,
     tVec, idVec, params = load_spikes(pkl_path)
 
     # Use only cortical PY cells as the classification signal
-    py_end = params['Npyso'] + params['Npydr']
+    py_end = params['Npy']
     py_t   = tVec[idVec < py_end]
 
     fs       = 1000.0 / bin_ms
@@ -160,7 +160,28 @@ def build_ratio_series(pkl_path, window_ms=WINDOW_MS,
 # (identical to tables script — same model, same cache file)
 # ============================================================
 
-def train_hmm(ref_path, cache_path, n_iter=50):
+
+def resolve_reference_file(ref_dir, ref_name=None):
+    """
+    Return the path of the reference propofol simulation used to train the HMM.
+
+    If ``ref_name`` is given it is joined to ``ref_dir``; otherwise the most
+    recently modified ``sim_data_propofol_*.pkl`` in ``ref_dir`` is used.
+    Returns None when nothing is found (fine if a cached HMM already exists).
+    """
+    if ref_name:
+        return os.path.join(ref_dir, ref_name)
+    if not os.path.isdir(ref_dir):
+        return None
+    candidates = [os.path.join(ref_dir, f) for f in os.listdir(ref_dir)
+                  if f.startswith("sim_data_propofol_") and f.endswith(".pkl")]
+    if not candidates:
+        return None
+    newest = max(candidates, key=os.path.getmtime)
+    print(f"Using reference simulation: {newest}")
+    return newest
+
+def train_hmm(ref_path, cache_path, n_iter=10):
     """
     Load the cached HMM trained on the reference file, or train it
     fresh if the cache does not exist.
@@ -334,7 +355,8 @@ def process_experiment_directory(condition, stim_type, target_state,
     Counter
         Counts of each categorical label (All/Most/Half/Some/None).
     """
-    search_path = os.path.join(base_dir, condition, "*.pkl")
+    stim_folder = 'no_stimulus' if stim_type == 'none' else 'stimulus'
+    search_path = os.path.join(base_dir, condition, stim_folder, "*.pkl")
     files       = glob.glob(search_path)
 
     if not files:
@@ -380,7 +402,7 @@ def plot_combined_stacked_bars(counts_sync, counts_desync,
                                filename,
                                save_dir=os.path.join('results', 'figures')):
     """
-    Produce a 1×2 stacked bar chart comparing sync vs desync stimulus
+    Produce a 1x2 stacked bar chart comparing sync vs desync stimulus
     responses, matching the layout of Figures 4D/E and 5D/E in the paper.
 
     Each bar shows the proportion of simulations falling into each
@@ -454,6 +476,7 @@ def plot_combined_stacked_bars(counts_sync, counts_desync,
 
     out_path = os.path.join(save_dir, filename)
     plt.savefig(out_path, dpi=300, bbox_inches='tight')
+    plt.savefig(out_path.replace('.png', '.pdf'), bbox_inches='tight')
     plt.close()
     print(f"  -> Saved: '{out_path}'")
 
@@ -466,20 +489,29 @@ if __name__ == '__main__':
 
     parser = argparse.ArgumentParser(description="Analyze perturbation stimuli (Fig 4 & 5).")
     parser.add_argument('--engine', type=str, default='NEURON-implementation',
-                        choices=['NEURON-implementation', 'Brian2-implementation'],
+                        choices=['NEURON-implementation', 'Brian2-implementation', 'Jaxley-implementation'],
                         help="Which simulator's data to analyze")
-    parser.add_argument('--ref', type=str, default="sim_data_propofol_20260314_014344.pkl",
-                        help="Filename of the reference simulation")
+    parser.add_argument('--ref', type=str, default=None,
+                        help="Filename of the reference propofol simulation in "
+                             "<engine>/results/data/propofol/no_stimulus/. "
+                             "Default: the most recent sim_data_propofol_*.pkl there.")
     args = parser.parse_args()
 
     # Dynamic paths based on engine choice
-    ref_file_path = os.path.join(args.engine, "results", "data", "propofol", args.ref)
+    ref_dir = os.path.join(args.engine, "results", "data", "propofol", "no_stimulus")
+    ref_file_path = resolve_reference_file(ref_dir, args.ref)
     model_cache = os.path.join(args.engine, "results", "models", "hmm_model.pkl")
     base_data_dir = os.path.join(args.engine, "results", "data")
     figures_dir = os.path.join(args.engine, "results", "figures")
 
     # Ensure the models directory exists for the cache
     os.makedirs(os.path.dirname(model_cache), exist_ok=True)
+    if not os.path.exists(model_cache) and (ref_file_path is None or not os.path.exists(ref_file_path)):
+        raise SystemExit(
+            f"No cached HMM at {model_cache} and no reference simulation found "
+            f"(looked for {ref_file_path or os.path.join(ref_dir, 'sim_data_propofol_*.pkl')}). "
+            f"Run a baseline 30 s propofol simulation first, or pass --ref <file>."
+        )
 
     # ----------------------------------------------------------
     # 1. Load (or train) the shared HMM

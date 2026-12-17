@@ -1,6 +1,0 @@
-#ifndef _INCLUDED_INMDA_PYso_IN_down_push_spikes_before
-#define _INCLUDED_INMDA_PYso_IN_down_push_spikes_before
-
-void _before_run_INMDA_PYso_IN_down_push_spikes();
-
-#endif

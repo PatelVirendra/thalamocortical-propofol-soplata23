@@ -11,6 +11,7 @@ Reference: Soplata et al. (2023)
 """
 
 import argparse
+import os
 import numpy as np
 import brian2 as b2
 
@@ -39,12 +40,17 @@ parser.add_argument(
     help='If set, record continuous voltage traces for all cells (large output)'
 )
 parser.add_argument(
-    '--seed', type=int, default=101,
+    '--seed', type=int, default=151,
     help='Random seed for reproducibility across independent trials'
 )
 parser.add_argument(
-    '--openmp_threads', type=int, default=2,
+    '--openmp_threads', type=int, default=4,
     help='Number of OpenMP threads for C++ standalone compilation'
+)
+parser.add_argument(
+    '--gpu', action='store_true',
+    help='Run on an NVIDIA GPU via brian2cuda (cuda_standalone device). '
+         'Requires `pip install brian2cuda` and nvcc on PATH.'
 )
 
 # --- Arguments for Tables 1 & 2 batch runs ---
@@ -64,6 +70,26 @@ parser.add_argument(
     '--gext', type=float, default=None,
     help='Override background Poisson noise conductance for PYdr, TC, and RE'
 )
+parser.add_argument(
+    '--duration', type=float, default=30000.0,
+    help='Total simulation duration (ms)'
+)
+parser.add_argument(
+    '--gAMPA_PY_IN', type=float, default=None,
+    help='Override gAMPA_PYso_IN (S/cm²)'
+)
+parser.add_argument(
+    '--gGABAA_IN_PY', type=float, default=None,
+    help='Override gGABAA_IN_PYso (S/cm²)'
+)
+parser.add_argument(
+    '--gAMPA_TC_IN', type=float, default=None,
+    help='Override gAMPA_TC_IN (S/cm²)'
+)
+parser.add_argument(
+    '--output_file', type=str, default=None,
+    help='Custom path for saving results'
+)
 
 args, _unknown = parser.parse_known_args()
 
@@ -79,14 +105,13 @@ record_voltages = args.record_voltages
 randSeed       = args.seed
 
 # --- Simulation timing ---
-duration        = 30000 * b2.ms    # total run time
+duration        = args.duration * b2.ms    # total run time
 time_step       = 0.01  * b2.ms   # integration time step (0.01 ms = 10 kHz)
 downsample_factor = 10            # record every N-th step → 1 kHz output
 record_interval   = downsample_factor * time_step
 
 # --- Population sizes ---
-Npydr = 100
-Npyso = 100
+Npy   = 100
 Ninh  = 20
 Nre   = 20
 Ntc   = 20
@@ -95,8 +120,7 @@ Ntc   = 20
 threshold_mV = -25   # mV
 
 # --- Synaptic transmission delays ---
-transmission_delay = 0.01 * b2.ms   # axonal transmission delay
-release_time       = 2 * time_step  # STP depression window width
+transmission_delay = 0 * b2.ms   # axonal transmission delay
 
 # =============================================================================
 # BACKGROUND POISSON NOISE PARAMETERS  (shared across all conditions)
@@ -189,11 +213,11 @@ class ConditionParams:
                 'gKNa'               : 1.33e-3,
                 'gAMPA_PYso_PYdr'    : 0.005e-3,
                 'gNMDA_PYso_PYdr'    : 0.00257e-3,
-                'gAMPA_PYso_IN'      : 1.0e-3,
+                'gAMPA_PYso_IN'      : 0.075e-3,
                 'gNMDA_PYso_IN'      : 0.0025e-3,
-                'gGABAA_IN_PYso'     : 0.1e-3,
-                'gAMPA_TC_PYdr'      : 0.005e-3,
-                'gAMPA_TC_IN'        : 0.1e-3,
+                'gGABAA_IN_PYso'     : 0.15e-3,
+                'gAMPA_TC_PYdr'      : 0.015e-3,
+                'gAMPA_TC_IN'        : 0.075e-3,
                 'gAMPA_PYso_TC'      : 0.4e-3,
                 'gAMPA_PYso_RE'      : 0.2e-3,
                 'propoCondMult'      : 3,
@@ -298,6 +322,12 @@ if args.gAMPA_PY_PY is not None:
     current_state_params['gAMPA_PYso_PYdr'] = args.gAMPA_PY_PY
 if args.gAMPA_TC_PY is not None:
     current_state_params['gAMPA_TC_PYdr'] = args.gAMPA_TC_PY
+if args.gAMPA_PY_IN is not None:
+    current_state_params['gAMPA_PYso_IN'] = args.gAMPA_PY_IN
+if args.gGABAA_IN_PY is not None:
+    current_state_params['gGABAA_IN_PYso'] = args.gGABAA_IN_PY
+if args.gAMPA_TC_IN is not None:
+    current_state_params['gAMPA_TC_IN'] = args.gAMPA_TC_IN
 if args.gext is not None:
     current_state_params['gext_PYdr'] = args.gext
     current_state_params['gext_TC']   = args.gext
@@ -309,16 +339,32 @@ if args.gext is not None:
 
 # Reinitialise to allow multiple imports (e.g. during testing)
 b2.device.reinit()
+standalone_dir = f'brian2_standalone_output_{os.getpid()}'
 b2.device.activate(
-    directory='brian2_standalone_output',
+    directory=standalone_dir,
     build_on_run=False
 )
+if args.gpu:
+    # brian2cuda registers the 'cuda_standalone' device on import
+    try:
+        import brian2cuda  # noqa: F401
+    except ImportError as exc:
+        raise SystemExit(
+            "--gpu requires brian2cuda. Install it with `pip install brian2cuda` "
+            "(see README, Step 5)."
+        ) from exc
+    device_name = 'cuda_standalone'
+else:
+    device_name = 'cpp_standalone'
+
 b2.set_device(
-    'cpp_standalone',
-    directory='brian2_standalone_output',
+    device_name,
+    directory=standalone_dir,
     build_on_run=False
 )
-b2.prefs.devices.cpp_standalone.openmp_threads = args.openmp_threads
+if not args.gpu:
+    # OpenMP threading applies to the C++ (CPU) backend only
+    b2.prefs.devices.cpp_standalone.openmp_threads = args.openmp_threads
 b2.defaultclock.dt = time_step
 
 # Convenience unit for micromolar concentrations used in several cell equations
@@ -342,5 +388,7 @@ print(f"gAMPA_TC_PYdr (S/cm²)           : {current_state_params['gAMPA_TC_PYdr'
 print(f"propoCondMult                   : {current_state_params['propoCondMult']}")
 print(f"propoTauMult                    : {current_state_params['propoTauMult']}")
 print(f"Random seed                     : {randSeed}")
-print(f"OpenMP threads                  : {args.openmp_threads}")
+print(f"Brian2 device                   : {device_name}")
+if not args.gpu:
+    print(f"OpenMP threads                  : {args.openmp_threads}")
 print("=" * 70)

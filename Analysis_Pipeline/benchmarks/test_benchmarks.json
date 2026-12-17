@@ -1,0 +1,200 @@
+{
+  "metadata": {
+    "duration_ms": 1000.0,
+    "repeats": 1,
+    "gpu_enabled": false,
+    "timestamp": "2026-07-15 23:31:12",
+    "resume_timestamp": "2026-07-16 05:15:59"
+  },
+  "cpu_sweeps": [
+    {
+      "framework": "neuron",
+      "size": 80,
+      "threads": 1,
+      "repeat": 0,
+      "init_time": 0.140255,
+      "exec_time": 15.531191,
+      "wall_time": 18.927587270736694,
+      "peak_rss": 254.06640625,
+      "peak_vram": 0.0,
+      "exit_code": 0
+    },
+    {
+      "framework": "neuron",
+      "size": 80,
+      "threads": 2,
+      "repeat": 0,
+      "init_time": 0.080881,
+      "exec_time": 8.368191,
+      "wall_time": 11.853381156921387,
+      "peak_rss": 395.3671875,
+      "peak_vram": 0.0,
+      "exit_code": 0
+    },
+    {
+      "framework": "brian2",
+      "size": 80,
+      "threads": 1,
+      "repeat": 0,
+      "init_time": 15.705669,
+      "exec_time": 10.960898,
+      "wall_time": 30.96871280670166,
+      "peak_rss": 2299.453125,
+      "peak_vram": 0.0,
+      "exit_code": 0
+    },
+    {
+      "framework": "brian2",
+      "size": 80,
+      "threads": 2,
+      "repeat": 0,
+      "init_time": 15.808794,
+      "exec_time": 9.091063,
+      "wall_time": 29.10962224006653,
+      "peak_rss": 2268.0546875,
+      "peak_vram": 0.0,
+      "exit_code": 0
+    },
+    {
+      "framework": "jaxley",
+      "size": 80,
+      "threads": 1,
+      "repeat": 0,
+      "init_time": 13.067688,
+      "exec_time": 5.75736,
+      "wall_time": 56.0858850479126,
+      "peak_rss": 2240.06640625,
+      "peak_vram": 0.0,
+      "exit_code": 0
+    },
+    {
+      "framework": "jaxley",
+      "size": 80,
+      "threads": 2,
+      "repeat": 0,
+      "init_time": 10.111902,
+      "exec_time": 3.729433,
+      "wall_time": 50.93453526496887,
+      "peak_rss": 2168.921875,
+      "peak_vram": 0.0,
+      "exit_code": 0
+    }
+  ],
+  "scaling_runs": [
+    {
+      "framework": "neuron",
+      "device": "cpu_1",
+      "size": 80,
+      "threads": 1,
+      "repeat": 0,
+      "init_time": 0.140255,
+      "exec_time": 15.531191,
+      "wall_time": 18.927587270736694,
+      "peak_rss": 254.06640625,
+      "peak_vram": 0.0,
+      "exit_code": 0
+    },
+    {
+      "framework": "neuron",
+      "device": "cpu_best",
+      "size": 80,
+      "threads": 2,
+      "repeat": 0,
+      "init_time": 0.080881,
+      "exec_time": 8.368191,
+      "wall_time": 11.853381156921387,
+      "peak_rss": 395.3671875,
+      "peak_vram": 0.0,
+      "exit_code": 0
+    },
+    {
+      "framework": "brian2",
+      "device": "cpu_1",
+      "size": 80,
+      "threads": 1,
+      "repeat": 0,
+      "init_time": 15.705669,
+      "exec_time": 10.960898,
+      "wall_time": 30.96871280670166,
+      "peak_rss": 2299.453125,
+      "peak_vram": 0.0,
+      "exit_code": 0
+    },
+    {
+      "framework": "brian2",
+      "device": "cpu_best",
+      "size": 80,
+      "threads": 2,
+      "repeat": 0,
+      "init_time": 15.808794,
+      "exec_time": 9.091063,
+      "wall_time": 29.10962224006653,
+      "peak_rss": 2268.0546875,
+      "peak_vram": 0.0,
+      "exit_code": 0
+    },
+    {
+      "framework": "jaxley",
+      "device": "cpu_1",
+      "size": 80,
+      "threads": 1,
+      "repeat": 0,
+      "init_time": 13.067688,
+      "exec_time": 5.75736,
+      "wall_time": 56.0858850479126,
+      "peak_rss": 2240.06640625,
+      "peak_vram": 0.0,
+      "exit_code": 0
+    },
+    {
+      "framework": "jaxley",
+      "device": "cpu_best",
+      "size": 80,
+      "threads": 2,
+      "repeat": 0,
+      "init_time": 10.111902,
+      "exec_time": 3.729433,
+      "wall_time": 50.93453526496887,
+      "peak_rss": 2168.921875,
+      "peak_vram": 0.0,
+      "exit_code": 0
+    }
+  ],
+  "memory_runs": [
+    {
+      "framework": "neuron",
+      "device": "cpu_best",
+      "size": 80,
+      "threads": 2,
+      "repeat": 0,
+      "peak_rss": 559.17578125,
+      "peak_vram": 0.0,
+      "exit_code": 0
+    },
+    {
+      "framework": "brian2",
+      "device": "cpu_best",
+      "size": 80,
+      "threads": 2,
+      "repeat": 0,
+      "peak_rss": 2331.73046875,
+      "peak_vram": 0.0,
+      "exit_code": 0
+    },
+    {
+      "framework": "jaxley",
+      "device": "cpu_best",
+      "size": 80,
+      "threads": 2,
+      "repeat": 0,
+      "peak_rss": 2298.1328125,
+      "peak_vram": 0.0,
+      "exit_code": 0
+    }
+  ],
+  "best_thread_counts": {
+    "neuron": 2,
+    "brian2": 2,
+    "jaxley": 2
+  }
+}

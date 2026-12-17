@@ -26,14 +26,21 @@ parser.add_argument('--record_voltages', action='store_true', help='Flag to reco
 
 parser.add_argument('--coreneuron', action='store_true', help='Flag to run with CoreNEURON')
 parser.add_argument('--gpu', action='store_true', help='Flag to run CoreNEURON on GPU (requires GPU build)')
-# parser.add_argument('--duration', type=float, default=30000.0) # ms
+parser.add_argument('--duration', type=float, default=30000.0, help='Total simulation duration (ms)')
 
 # Arguments for Tables 1 and 2
 parser.add_argument('--table_name', type=str, default='none', help='Identifier for table batch runs (e.g., table1, table2)')
-parser.add_argument('--gAMPA_PY_PY', type=float, default=None, help='Overrides gAMPA_PYso_PYdr')
-parser.add_argument('--gAMPA_TC_PY', type=float, default=None, help='Overrides gAMPA_TC_PYdr')
+parser.add_argument('--gAMPA_PY_PY', type=float, default=None, help='Overrides gAMPA_PY_PY')
+parser.add_argument('--gAMPA_TC_PY', type=float, default=None, help='Overrides gAMPA_TC_PY')
 parser.add_argument('--gext', type=float, default=None, help='Overrides background Poisson noise gext_PYdr, gext_TC, and gext_RE')
-parser.add_argument('--seed', type=int, default=101, help='Random seed for independent trials')
+parser.add_argument('--seed', type=int, default=64, help='Random seed for independent trials')
+
+# Genetic Algorithm Optimization Overrides
+parser.add_argument('--gAMPA_PY_IN', type=float, default=None, help='Overrides gAMPA_PY_IN')
+parser.add_argument('--gGABAA_IN_PY', type=float, default=None, help='Overrides gGABAA_IN_PY')
+parser.add_argument('--gAMPA_TC_IN', type=float, default=None, help='Overrides gAMPA_TC_IN')
+parser.add_argument('--gKLeak', type=float, default=None, help='Overrides gKLeak')
+parser.add_argument('--output_file', type=str, default=None, help='Custom path for saving results')
 
 # Parse known args so NEURON's internal MPI args don't cause crashes
 args, unknown = parser.parse_known_args()
@@ -55,7 +62,7 @@ idhost = int(pc.id())
 nhost = int(pc.nhost())
 
 # duration of simulation
-duration = 30000 # (ms)
+duration = args.duration # (ms)
 t_seg = 10.0     # (ms) simulation time between each data dump to node 0
 time_step = 0.01 # (ms) time step for simulation
 
@@ -63,8 +70,7 @@ time_step = 0.01 # (ms) time step for simulation
 # randSeed = 101 # global seed for random number generation
 
 # set numbers of each cell type
-Npydr = 100
-Npyso = 100
+Npy = 100    # multicompartment PY cells (soma + dendrite)
 Ninh = 20
 Nre = 20
 Ntc = 20
@@ -73,46 +79,28 @@ Ntc = 20
 threshold = -25
 
 # --- Poisson simulation parameters ---
-dt = h.dt  # ms, NEURON time step
+# dt = h.dt  # ms, NEURON time step
 
 # Common parameters across all conditions
 # For PYdr cells
 baseline_PYdr = 40.0  # Hz
-DC_PYdr = 0           # Hz 
-AC_PYdr = 0           # Hz 
-f_PYdr = 0            # Hz 
-phi_PYdr = 0          # radians
-onset_PYdr = [0]      # ms
-offset_PYdr = [np.inf]# ms
 tau_PYdr = 2          # ms
 Eext_PYdr = 0         # mV (reversal potential)
 
 # For TC cells
 baseline_TC = 40.0    # Hz
-DC_TC = 0             # Hz
-AC_TC = 0             # Hz
-f_TC = 0              # Hz
-phi_TC = 0            # radians
-onset_TC = [0]        # ms
-offset_TC = [np.inf]  # ms
 tau_TC = 2            # ms
 Eext_TC = 0           # mV (reversal potential)
 
 # For RE cells
 baseline_RE = 40.0    # Hz
-DC_RE = 0             # Hz
-AC_RE = 0             # Hz
-f_RE = 0              # Hz
-phi_RE = 0            # radians
-onset_RE = [0]        # ms
-offset_RE = [np.inf]  # ms
 tau_RE = 2            # ms
 Eext_RE = 0           # mV (reversal potential)
 
 # === STP parameters ===
-deprFactor = 0.9      # depression factor (0 < deprFactor <= 1)
-tauRes = 400          # recovery time constant (ms)
-release_time = 2*dt   # delay for depression effect (ms)
+deprFactor = 0.9             # depression factor (0 < deprFactor <= 1)
+tauRes = 400                 # recovery time constant (ms)
+release_time = 2*time_step   # delay for depression effect (ms)
 
 # ============================================================================
 # CONDITION-SPECIFIC PARAMETERS
@@ -131,15 +119,15 @@ class ConditionParams:
                 'gH': 0.4e-3,
                 'gKLeak': 0.001e-3,
                 'gKNa': 0.1e-3,
-                'gAMPA_PYso_PYdr': 0.004e-3,
-                'gNMDA_PYso_PYdr': 0.00257e-3 * 0.4,
-                'gAMPA_PYso_IN': 1.0e-3 * 0.4,
-                'gNMDA_PYso_IN': 0.0025e-3 * 0.4,
-                'gGABAA_IN_PYso': 0.1e-3 * 0.4,
-                'gAMPA_TC_PYdr': 0.004e-3,
+                'gAMPA_PY_PY': 0.004e-3,
+                'gNMDA_PY_PY': 0.00257e-3 * 0.4,
+                'gAMPA_PY_IN': 1.0e-3 * 0.4,
+                'gNMDA_PY_IN': 0.0025e-3 * 0.4,
+                'gGABAA_IN_PY': 0.1e-3 * 0.4,
+                'gAMPA_TC_PY': 0.004e-3,
                 'gAMPA_TC_IN': 0.1e-3 * 0.4,
-                'gAMPA_PYso_TC': 0.4e-3 * 0.4,
-                'gAMPA_PYso_RE': 0.2e-3 * 0.4,
+                'gAMPA_PY_TC': 0.4e-3 * 0.4,
+                'gAMPA_PY_RE': 0.2e-3 * 0.4,
                 'propoCondMult': 1,
                 'propoTauMult': 1,
                 'include_thalamus': True,
@@ -152,15 +140,15 @@ class ConditionParams:
                 'gH': 0.005e-3,
                 'gKLeak': 0.0172e-3,
                 'gKNa': 1.33e-3,
-                'gAMPA_PYso_PYdr': 0.005e-3,
-                'gNMDA_PYso_PYdr': 0.00257e-3,
-                'gAMPA_PYso_IN': 1.0e-3,
-                'gNMDA_PYso_IN': 0.0025e-3,
-                'gGABAA_IN_PYso': 0.1e-3,
-                'gAMPA_TC_PYdr': 0.005e-3,
+                'gAMPA_PY_PY': 0.005e-3,
+                'gNMDA_PY_PY': 0.00257e-3,
+                'gAMPA_PY_IN': 1.0e-3,
+                'gNMDA_PY_IN': 0.0025e-3,
+                'gGABAA_IN_PY': 0.1e-3,
+                'gAMPA_TC_PY': 0.005e-3,
                 'gAMPA_TC_IN': 0.1e-3,
-                'gAMPA_PYso_TC': 0.4e-3,
-                'gAMPA_PYso_RE': 0.2e-3,
+                'gAMPA_PY_TC': 0.4e-3,
+                'gAMPA_PY_RE': 0.2e-3,
                 'propoCondMult': 1,
                 'propoTauMult': 1,
                 'include_thalamus': False,  # <--- This is the key difference
@@ -173,20 +161,41 @@ class ConditionParams:
                 'gH': 0.005e-3,
                 'gKLeak': 0.0172e-3,
                 'gKNa': 1.33e-3,
-                'gAMPA_PYso_PYdr': 0.005e-3,
-                'gNMDA_PYso_PYdr': 0.00257e-3,
-                'gAMPA_PYso_IN': 1.0e-3,
-                'gNMDA_PYso_IN': 0.0025e-3,
-                'gGABAA_IN_PYso': 0.1e-3,
-                'gAMPA_TC_PYdr': 0.005e-3,
+                'gAMPA_PY_PY': 0.005e-03,
+                'gNMDA_PY_PY': 0.00257e-3,
+                'gAMPA_PY_IN': 1.0e-03,
+                'gNMDA_PY_IN': 0.0025e-3,
+                'gGABAA_IN_PY': 0.1e-03,
+                'gAMPA_TC_PY': 0.005e-3,
                 'gAMPA_TC_IN': 0.1e-3,
-                'gAMPA_PYso_TC': 0.4e-3,
-                'gAMPA_PYso_RE': 0.2e-3,
+                'gAMPA_PY_TC': 0.4e-3,
+                'gAMPA_PY_RE': 0.2e-3,
                 'propoCondMult': 3,
                 'propoTauMult': 3,
                 'include_thalamus': True,
                 'include_thalamocortical_connections': True
             },
+            # 'propofol': {
+            #     'gext_PYdr': 0.005e-3,
+            #     'gext_TC': 0.005e-3,
+            #     'gext_RE': 0.005e-3,
+            #     'gH': 0.005e-3,
+            #     'gKLeak': 0.0172e-3,
+            #     'gKNa': 1.33e-3,
+            #     'gAMPA_PY_PY': 0.005e-03,
+            #     'gNMDA_PY_PY': 0.00257e-3,
+            #     'gAMPA_PY_IN': 0.075e-03,
+            #     'gNMDA_PY_IN': 0.0025e-3,
+            #     'gGABAA_IN_PY': 0.15e-03,
+            #     'gAMPA_TC_PY': 0.015e-3,
+            #     'gAMPA_TC_IN': 0.075e-3,
+            #     'gAMPA_PY_TC': 0.4e-3,
+            #     'gAMPA_PY_RE': 0.2e-3,
+            #     'propoCondMult': 3,
+            #     'propoTauMult': 3,
+            #     'include_thalamus': True,
+            #     'include_thalamocortical_connections': True
+            # },
             'disconnected_thalamus': {
                 'gext_PYdr': 0.005e-3,
                 'gext_TC': 0.005e-3,
@@ -194,15 +203,15 @@ class ConditionParams:
                 'gH': 0.005e-3,
                 'gKLeak': 0.0172e-3,
                 'gKNa': 1.33e-3,
-                'gAMPA_PYso_PYdr': 0.008e-3,
-                'gNMDA_PYso_PYdr': 0.00257e-3,
-                'gAMPA_PYso_IN': 1.0e-3,
-                'gNMDA_PYso_IN': 0.0025e-3,
-                'gGABAA_IN_PYso': 0.1e-3,
-                'gAMPA_TC_PYdr': 0,  # Disconnected thalamus
+                'gAMPA_PY_PY': 0.008e-3,
+                'gNMDA_PY_PY': 0.00257e-3,
+                'gAMPA_PY_IN': 1.0e-3,
+                'gNMDA_PY_IN': 0.0025e-3,
+                'gGABAA_IN_PY': 0.1e-3,
+                'gAMPA_TC_PY': 0,  # Disconnected thalamus
                 'gAMPA_TC_IN': 0,    # Disconnected thalamus
-                'gAMPA_PYso_TC': 0,  # Disconnected thalamus
-                'gAMPA_PYso_RE': 0,  # Disconnected thalamus
+                'gAMPA_PY_TC': 0,  # Disconnected thalamus
+                'gAMPA_PY_RE': 0,  # Disconnected thalamus
                 'propoCondMult': 3,
                 'propoTauMult': 3,
                 'include_thalamus': True,   # Thalamus is present but disconnected
@@ -211,22 +220,22 @@ class ConditionParams:
             'propofol_mostly_c': {
                 'gext_PYdr': 0.005e-3, 'gext_TC': 0.005e-3, 'gext_RE': 0.005e-3,
                 'gH': 0.005e-3, 'gKLeak': 0.0172e-3, 'gKNa': 1.33e-3,
-                'gAMPA_PYso_PYdr': 0.002e-3,  # Lowered to favor C-state
-                'gNMDA_PYso_PYdr': 0.00257e-3,
-                'gAMPA_PYso_IN': 1.0e-3, 'gNMDA_PYso_IN': 0.0025e-3, 'gGABAA_IN_PYso': 0.1e-3,
-                'gAMPA_TC_PYdr': 0.002e-3,    # Lowered to favor C-state
-                'gAMPA_TC_IN': 0.1e-3, 'gAMPA_PYso_TC': 0.4e-3, 'gAMPA_PYso_RE': 0.2e-3,
+                'gAMPA_PY_PY': 0.002e-3,  # Lowered to favor C-state
+                'gNMDA_PY_PY': 0.00257e-3,
+                'gAMPA_PY_IN': 1.0e-3, 'gNMDA_PY_IN': 0.0025e-3, 'gGABAA_IN_PY': 0.1e-3,
+                'gAMPA_TC_PY': 0.002e-3,    # Lowered to favor C-state
+                'gAMPA_TC_IN': 0.1e-3, 'gAMPA_PY_TC': 0.4e-3, 'gAMPA_PY_RE': 0.2e-3,
                 'propoCondMult': 3, 'propoTauMult': 3,
                 'include_thalamus': True, 'include_thalamocortical_connections': True
             },
             'propofol_mostly_i': {
                 'gext_PYdr': 0.005e-3, 'gext_TC': 0.005e-3, 'gext_RE': 0.005e-3,
                 'gH': 0.005e-3, 'gKLeak': 0.0172e-3, 'gKNa': 1.33e-3,
-                'gAMPA_PYso_PYdr': 0.008e-3,  # Raised to force I-state
-                'gNMDA_PYso_PYdr': 0.00257e-3,
-                'gAMPA_PYso_IN': 1.0e-3, 'gNMDA_PYso_IN': 0.0025e-3, 'gGABAA_IN_PYso': 0.1e-3,
-                'gAMPA_TC_PYdr': 0.008e-3,    # Raised to force I-state
-                'gAMPA_TC_IN': 0.1e-3, 'gAMPA_PYso_TC': 0.4e-3, 'gAMPA_PYso_RE': 0.2e-3,
+                'gAMPA_PY_PY': 0.008e-3,  # Raised to force I-state
+                'gNMDA_PY_PY': 0.00257e-3,
+                'gAMPA_PY_IN': 1.0e-3, 'gNMDA_PY_IN': 0.0025e-3, 'gGABAA_IN_PY': 0.1e-3,
+                'gAMPA_TC_PY': 0.008e-3,    # Raised to force I-state
+                'gAMPA_TC_IN': 0.1e-3, 'gAMPA_PY_TC': 0.4e-3, 'gAMPA_PY_RE': 0.2e-3,
                 'propoCondMult': 3, 'propoTauMult': 3,
                 'include_thalamus': True, 'include_thalamocortical_connections': True
             }
@@ -253,9 +262,17 @@ else:
 
 # --- Override specific conductances if provided via command line ---
 if args.gAMPA_PY_PY is not None:
-    current_state_params['gAMPA_PYso_PYdr'] = args.gAMPA_PY_PY
+    current_state_params['gAMPA_PY_PY'] = args.gAMPA_PY_PY
 if args.gAMPA_TC_PY is not None:
-    current_state_params['gAMPA_TC_PYdr'] = args.gAMPA_TC_PY
+    current_state_params['gAMPA_TC_PY'] = args.gAMPA_TC_PY
+if args.gAMPA_PY_IN is not None:
+    current_state_params['gAMPA_PY_IN'] = args.gAMPA_PY_IN
+if args.gGABAA_IN_PY is not None:
+    current_state_params['gGABAA_IN_PY'] = args.gGABAA_IN_PY
+if args.gAMPA_TC_IN is not None:
+    current_state_params['gAMPA_TC_IN'] = args.gAMPA_TC_IN
+if args.gKLeak is not None:
+    current_state_params['gKLeak'] = args.gKLeak
 # ------------------------------------------------------------------------
 
 # --- Override the Poisson noise conductances if --gext is provided ---

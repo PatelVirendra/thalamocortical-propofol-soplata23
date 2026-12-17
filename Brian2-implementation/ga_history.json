@@ -1,0 +1,112 @@
+[
+  {
+    "generation": 0,
+    "best_fitness": -3.80643548114047,
+    "best_params": {
+      "gAMPA_TC_PYdr": 0.0001,
+      "gAMPA_TC_IN": 5e-05,
+      "gAMPA_PYso_TC": 0.0004,
+      "gAMPA_PYso_RE": 0.0002,
+      "gext_PYdr": 5e-06,
+      "gext_TC": 5e-06,
+      "gext_RE": 5e-06,
+      "poisson_rate": 40.0,
+      "gKNa": 0.00133,
+      "gAMPA_PYso_PYdr": 1.54e-05,
+      "gGABAA_IN_PYso": 2.7699999999999996e-05,
+      "gNMDA_PYso_PYdr": 2.57e-06,
+      "gAMPA_PYso_IN": 1.125e-05
+    },
+    "best_detail": {
+      "rates_p": 2.381698679444444,
+      "bimodal_p": 0.0,
+      "occ_p": 1.1111111111111112,
+      "trans_p": 0.0,
+      "contrast_p": 0.31362569058491524,
+      "reg_p": 1.4961014765928009e-33,
+      "raw_res": {
+        "success": true,
+        "rates": {
+          "PY": 10.474,
+          "IN": 4.11,
+          "TC": 3.48,
+          "RE": 40.89
+        },
+        "states": {
+          "success": true,
+          "is_bimodal": true,
+          "c_state_percentage": 80.0,
+          "num_transitions": 5,
+          "contrast": 3.7477506426735223,
+          "mean_rate_c": {
+            "PY": 11.663,
+            "IN": 4.695,
+            "TC": 3.8575000000000004,
+            "RE": 43.4275
+          },
+          "mean_rate_i": {
+            "PY": 3.1119999999999997,
+            "IN": 1.2,
+            "TC": 1.83,
+            "RE": 17.5
+          }
+        }
+      }
+    }
+  },
+  {
+    "generation": 1,
+    "best_fitness": -3.80643548114047,
+    "best_params": {
+      "gAMPA_TC_PYdr": 0.0001,
+      "gAMPA_TC_IN": 5e-05,
+      "gAMPA_PYso_TC": 0.0004,
+      "gAMPA_PYso_RE": 0.0002,
+      "gext_PYdr": 5e-06,
+      "gext_TC": 5e-06,
+      "gext_RE": 5e-06,
+      "poisson_rate": 40.0,
+      "gKNa": 0.00133,
+      "gAMPA_PYso_PYdr": 1.54e-05,
+      "gGABAA_IN_PYso": 2.7699999999999996e-05,
+      "gNMDA_PYso_PYdr": 2.57e-06,
+      "gAMPA_PYso_IN": 1.125e-05
+    },
+    "best_detail": {
+      "rates_p": 2.381698679444444,
+      "bimodal_p": 0.0,
+      "occ_p": 1.1111111111111112,
+      "trans_p": 0.0,
+      "contrast_p": 0.31362569058491524,
+      "reg_p": 1.4961014765928009e-33,
+      "raw_res": {
+        "success": true,
+        "rates": {
+          "PY": 10.474,
+          "IN": 4.11,
+          "TC": 3.48,
+          "RE": 40.89
+        },
+        "states": {
+          "success": true,
+          "is_bimodal": true,
+          "c_state_percentage": 80.0,
+          "num_transitions": 5,
+          "contrast": 3.7477506426735223,
+          "mean_rate_c": {
+            "PY": 11.663,
+            "IN": 4.695,
+            "TC": 3.8575000000000004,
+            "RE": 43.4275
+          },
+          "mean_rate_i": {
+            "PY": 3.1119999999999997,
+            "IN": 1.2,
+            "TC": 1.83,
+            "RE": 17.5
+          }
+        }
+      }
+    }
+  }
+]

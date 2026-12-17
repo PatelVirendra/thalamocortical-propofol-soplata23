@@ -1,7 +1,0 @@
-#ifndef _INCLUDED_PYso_group_stateupdater_codeobject
-#define _INCLUDED_PYso_group_stateupdater_codeobject
-
-void _run_PYso_group_stateupdater_codeobject();
-
-
-#endif

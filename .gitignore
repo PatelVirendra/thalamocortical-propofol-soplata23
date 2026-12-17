@@ -11,10 +11,32 @@ arm64/
 *.o
 *.c
 
+# Brian2 C++ / CUDA standalone build directories (one per process)
+brian2_standalone_output/
+brian2_standalone_output_*/
+
+# Scratch / temporary working directories (anywhere in the tree)
+scratch/
+tmp*/
+logs/
+nvidia-mps/
+
+# Logs and backup copies of scripts
+*.log
+nohup.out
+*.bak
+*.bak_*
+*.before-*
+
+# Personal shell history (never commit)
+bash_history
+.bash_history
+
 # Python caches
 __pycache__/
 *.pyc
 .ipynb_checkpoints/
+.pytest_cache/
 .vscode/
 
 # OS generated files

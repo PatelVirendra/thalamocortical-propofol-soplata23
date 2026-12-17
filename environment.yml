@@ -99,6 +99,7 @@ dependencies:
       - fonttools==4.61.1
       - fqdn==1.5.1
       - h11==0.16.0
+      - hmmlearn==0.3.3
       - httpcore==1.0.9
       - httpx==0.28.1
       - idna==3.11
@@ -108,8 +109,12 @@ dependencies:
       - ipython-pygments-lexers==1.1.1
       - ipywidgets==8.1.8
       - isoduration==20.11.0
+      - jax==0.10.1
+      - jaxley==0.13.0
+      - jaxlib==0.10.1
       - jedi==0.19.2
       - jinja2==3.1.6
+      - joblib==1.5.3
       - json5==0.13.0
       - jsonpointer==3.0.0
       - jsonschema==4.26.0
@@ -142,7 +147,9 @@ dependencies:
       - notebook==7.5.2
       - notebook-shim==0.2.4
       - numpy==2.4.0
+      - optax==0.2.8
       - packaging==25.0
+      - pandas==2.3.2
       - pandocfilters==1.5.1
       - parso==0.8.5
       - pexpect==4.9.0
@@ -164,16 +171,20 @@ dependencies:
       - pyyaml==6.0.3
       - pyzmq==27.1.0
       - referencing==0.37.0
+      - reportlab
       - requests==2.32.5
       - rfc3339-validator==0.1.4
       - rfc3986-validator==0.1.1
       - rfc3987-syntax==1.1.0
       - rpds-py==0.30.0
+      - scikit-learn==1.8.0
       - scipy==1.16.3
+      - seaborn
       - send2trash==2.1.0
       - six==1.17.0
       - soupsieve==2.8.1
       - stack-data==0.6.3
+      - statsmodels
       - sympy==1.14.0
       - terminado==0.18.1
       - tinycss2==1.4.0

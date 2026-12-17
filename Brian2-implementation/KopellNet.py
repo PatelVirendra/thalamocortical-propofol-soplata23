@@ -22,10 +22,15 @@ python KopellNet.py --condition tables_propofol \\
 
 # Cortex-only SWO, 2 OpenMP threads:
 python KopellNet.py --condition cortex_only_swo --openmp_threads 2
+
+# Propofol on an NVIDIA GPU (needs brian2cuda):
+python KopellNet.py --gpu
 """
 
+import os
 import time
 import numpy as np
+import shutil
 
 # config.py must be imported first — it sets up the Brian2 device & clock
 import config
@@ -56,13 +61,20 @@ def main():
     net.printSpikeRates()
     net.plotRaster(output_dir='results')
 
-    if config.record_voltages:
-        # Plot a sample voltage trace for the first PYso and first TC cell
-        net.plotVoltageTrace(cell_type='PYso', cell_idx=0, output_dir='results')
-        if config.current_state_params['include_thalamus']:
-            net.plotVoltageTrace(cell_type='TC', cell_idx=0, output_dir='results')
+    # if config.record_voltages:
+    #     # Plot a sample voltage trace for the first PYso, IN, TC, and RE cell
+    #     print("Generating single-cell voltage trace plots...")
+    #     net.plotVoltageTrace(cell_type='PY', cell_idx=0, output_dir='results')
+    #     net.plotVoltageTrace(cell_type='IN', cell_idx=0, output_dir='results')
+    #     if config.current_state_params['include_thalamus']:
+    #         net.plotVoltageTrace(cell_type='TC', cell_idx=0, output_dir='results')
+    #         net.plotVoltageTrace(cell_type='RE', cell_idx=0, output_dir='results')
 
     net.saveData(output_base_dir='results/data')
+
+    # Clean up the C++ standalone directory to save disk space
+    if os.path.exists(config.standalone_dir):
+        shutil.rmtree(config.standalone_dir, ignore_errors=True)
 
 
 if __name__ == '__main__':

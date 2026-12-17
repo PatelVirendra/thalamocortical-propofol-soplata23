@@ -1,7 +1,0 @@
-#ifndef _INCLUDED_TC_group_subexpression_update_codeobject
-#define _INCLUDED_TC_group_subexpression_update_codeobject
-
-void _run_TC_group_subexpression_update_codeobject();
-
-
-#endif

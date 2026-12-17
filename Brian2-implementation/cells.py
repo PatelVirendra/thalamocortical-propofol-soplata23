@@ -44,117 +44,24 @@ def _make_poisson_drive(target_group, n_cells, baseline_rate, gext, tau, Eext,
 
 
 # =============================================================================
-# PYdr — Pyramidal Dendritic Compartment
+# PY — Pyramidal Neuron (2 compartments: Soma and Dendrite)
 # =============================================================================
 
-def make_PYdr_group(params):
-    N   = config.Npydr
-    uM  = config.uM
+def make_PY_group(params):
+    N = config.Npy
+    uM = config.uM
 
-    # --- Biophysical constants ---
-    Cm_PYdr      = 1     * b2.uF  / b2.cm**2
-    gLeak_PYdr   = 0.005 * b2.msiemens / b2.cm**2
-    ELeak_PYdr   = -60.95 * b2.mV
+    # --- Geometry and Axial Conductance ---
+    # Morphological constants (from NEURON PYCell)
+    L_soma = 69.1e-4    # cm
+    d_soma = 69.1e-4    # cm
+    L_dend = 105.5e-4   # cm
+    d_dend = 105.5e-4   # cm
 
-    gNaP_PYdr    = 0.0686 * b2.msiemens / b2.cm**2
-    ENaP_PYdr    = 55     * b2.mV
+    areaSO = np.pi * L_soma * d_soma * b2.cm**2
+    areaDR = np.pi * L_dend * d_dend * b2.cm**2
 
-    gAR_PYdr     = 0.0257 * b2.msiemens / b2.cm**2
-    EAR_PYdr     = -100   * b2.mV
-
-    tauCa_PYdr   = 150    * b2.ms
-    alphaCa_PYdr = 0.005 * 1000 * uM / (b2.uA * b2.ms)
-    areaDR       = 0.00035 * b2.cm**2
-
-    gKCa_PYdr    = 0.57   * b2.msiemens / b2.cm**2
-    EKCa_PYdr    = -100   * b2.mV
-    KD_PYdr      = 30     * uM
-
-    gHVA_PYdr    = 0.43   * b2.msiemens / b2.cm**2
-    EHVA_PYdr    = 120    * b2.mV
-
-    # Background noise conductance
-    gext_PYdr = params['gext_PYdr'] * b2.siemens / b2.cm**2
-
-    # --- Neuron equations ---
-    eqs_PYdr = '''
-    dv/dt = (iLeak_PYdr + iNaP + iAR + iKCa + iHVA + iCOM
-             + isyn_PYdr + iPoisson_PYdr) / Cm_PYdr : volt
-
-    isyn_PYdr         = iAMPA_PYso_PYdr + iNMDA_PYso_PYdr + iAMPA_TC_PYdr : amp/meter**2
-    iAMPA_PYso_PYdr   : amp/meter**2
-    iNMDA_PYso_PYdr   : amp/meter**2
-    iAMPA_TC_PYdr     : amp/meter**2
-
-    iCOM              : amp/meter**2
-
-    iLeak_PYdr = -gLeak_PYdr * (v - ELeak_PYdr) : amp/meter**2
-
-    Minf_NaP = 1 / (1 + exp(-(v/mV + 55.7) / 7.7)) : 1
-    iNaP = -gNaP_PYdr * Minf_NaP**3 * (v - ENaP_PYdr)  : amp/meter**2
-
-    Hinf_AR = 1 / (1 + exp((v/mV + 75) / 4)) : 1
-    iAR = -gAR_PYdr * Hinf_AR * (v - EAR_PYdr)          : amp/meter**2
-
-    dCaBuffer/dt = alphaCa_PYdr * areaDR * iHVA - CaBuffer / tauCa_PYdr : mM
-
-    iKCa = -gKCa_PYdr * (CaBuffer / (CaBuffer + KD_PYdr)) * (v - EKCa_PYdr) : amp/meter**2
-
-    Minf_HVA = 1 / (1 + exp(-(v/mV + 20) / 9)) : 1
-    iHVA = -gHVA_PYdr * Minf_HVA**2 * (v - EHVA_PYdr)   : amp/meter**2
-
-    dgPoisson_PYdr/dt = -gPoisson_PYdr / tau_PYdr : siemens/meter**2
-    iPoisson_PYdr = -gPoisson_PYdr * (v - Eext_PYdr)     : amp/meter**2
-    '''
-
-    group = b2.NeuronGroup(
-        N, eqs_PYdr,
-        method='euler',
-        threshold='v > -25*mV and not_refractory',
-        reset='',
-        refractory='v > -25*mV',
-        namespace={
-            'Cm_PYdr': Cm_PYdr,
-            'gLeak_PYdr': gLeak_PYdr, 'ELeak_PYdr': ELeak_PYdr,
-            'gNaP_PYdr': gNaP_PYdr,   'ENaP_PYdr': ENaP_PYdr,
-            'gAR_PYdr': gAR_PYdr,     'EAR_PYdr': EAR_PYdr,
-            'tauCa_PYdr': tauCa_PYdr, 'alphaCa_PYdr': alphaCa_PYdr,
-            'areaDR': areaDR,
-            'gKCa_PYdr': gKCa_PYdr,   'EKCa_PYdr': EKCa_PYdr,
-            'KD_PYdr': KD_PYdr,
-            'gHVA_PYdr': gHVA_PYdr,   'EHVA_PYdr': EHVA_PYdr,
-            'tau_PYdr': config.tau_PYdr,
-            'Eext_PYdr': config.Eext_PYdr,
-        },
-        name='PYdr_group'
-    )
-
-    # --- Exact Random123 Initialization (Type ID: 1) ---
-    gids = np.arange(config.Npyso, config.Npyso + config.Npydr)
-    draws = get_independent_draws(gids, type_id=1, global_seed=config.randSeed, num_draws=2)
-    
-    group.CaBuffer = (0.001 + 0.01 * draws[0]) * uM
-    group.v        = (-68 + 20 * draws[1]) * b2.mV
-    group.gPoisson_PYdr = 0 * b2.msiemens / b2.cm**2
-
-    # --- Poisson background drive ---
-    poisson_stim, poisson_syn = _make_poisson_drive(
-        group, N,
-        config.baseline_PYdr, gext_PYdr, config.tau_PYdr, config.Eext_PYdr,
-        var_name='gPoisson_PYdr'
-    )
-
-    return group, poisson_stim, poisson_syn
-
-
-# =============================================================================
-# PYso — Pyramidal Somatic Compartment
-# =============================================================================
-
-def make_PYso_group(params):
-    N = config.Npyso
-
-    # --- Biophysical constants ---
+    # --- Somatic Biophysical constants ---
     Cm_PYso      = 1      * b2.uF / b2.cm**2
     gLeak_PYso   = 0.0667 * b2.msiemens / b2.cm**2
     ELeak_PYso   = -60.95 * b2.mV
@@ -176,50 +83,125 @@ def make_PYso_group(params):
     EKS_PYso     = -100  * b2.mV
     phi_KS_PYso  = 1
 
-    eqs_PYso = '''
-    dv/dt = (iLeak_PYso + iNa_PYso + iK_PYso + iA_PYso + iKS_PYso
-             + iKNa + iCOM + isyn_PYso) / Cm_PYso : volt
+    # IKNa parameters
+    gKNa_val     = params['gKNa'] * b2.siemens / b2.cm**2
+    EKNa         = -100 * b2.mV
+    alphaNa      = 0.01 * 1000 * b2.mM / (b2.uA * b2.ms)
+    RPump        = 0.018 * b2.mM / b2.ms
+    eqNaPumpTerm = (9.5**3) / (9.5**3 + 15**3)
 
-    isyn_PYso       = iGABAA_IN_PYso : amp/meter**2
+    # --- Dendritic Biophysical constants ---
+    Cm_PYdr      = 1     * b2.uF  / b2.cm**2
+    gLeak_PYdr   = 0.005 * b2.msiemens / b2.cm**2
+    ELeak_PYdr   = -60.95 * b2.mV
+
+    gNaP_PYdr    = 0.0686 * b2.msiemens / b2.cm**2
+    ENaP_PYdr    = 55     * b2.mV
+
+    gAR_PYdr     = 0.0257 * b2.msiemens / b2.cm**2
+    EAR_PYdr     = -100   * b2.mV
+
+    tauCa_PYdr   = 150    * b2.ms
+    alphaCa_PYdr = 0.005 * 1000 * uM / (b2.uA * b2.ms)
+
+    gKCa_PYdr    = 0.57   * b2.msiemens / b2.cm**2
+    EKCa_PYdr    = -100   * b2.mV
+    KD_PYdr      = 30     * uM
+
+    gHVA_PYdr    = 0.43   * b2.msiemens / b2.cm**2
+    EHVA_PYdr    = 120    * b2.mV
+
+    # Background noise conductance
+    gext_PYdr = params['gext_PYdr'] * b2.siemens / b2.cm**2
+
+    # --- Neuron equations ---
+    eqs_PY = '''
+    # ------------------ SOMA EQUATIONS ------------------
+    dv_soma/dt = (iLeak_PYso + iNa_PYso + iK_PYso + iA_PYso + iKS_PYso
+                  + iKNa + iAxial_soma + isyn_soma) / Cm_PYso : volt
+
+    isyn_soma       = iGABAA_IN_PYso : amp/meter**2
     iGABAA_IN_PYso  : amp/meter**2
+    
+    iAxial_soma = gAxial * (v_dend - v_soma) / areaSO : amp/meter**2
 
-    iCOM            : amp/meter**2
-    iKNa            : amp/meter**2
+    iLeak_PYso = -gLeak_PYso * (v_soma - ELeak_PYso) : amp/meter**2
 
-    iLeak_PYso = -gLeak_PYso * (v - ELeak_PYso) : amp/meter**2
-
-    alphaM_Na = (0.1  * (v/mV + 33)  / (1 - exp(-(v/mV + 33)  / 10))) / ms : Hz
-    betaM_Na  = (4    * exp(-(v/mV + 53.7) / 12)) / ms                      : Hz
-    alphaH_Na = (0.07 * exp(-(v/mV + 50)   / 10)) / ms                      : Hz
-    betaH_Na  = (1 / (1 + exp(-(v/mV + 20) / 10))) / ms                     : Hz
+    alphaM_Na = (0.1  * (v_soma/mV + 33)  / (1 - exp(-(v_soma/mV + 33)  / 10))) / ms : Hz
+    betaM_Na  = (4    * exp(-(v_soma/mV + 53.7) / 12)) / ms                      : Hz
+    alphaH_Na = (0.07 * exp(-(v_soma/mV + 50)   / 10)) / ms                      : Hz
+    betaH_Na  = (1 / (1 + exp(-(v_soma/mV + 20) / 10))) / ms                     : Hz
     Minf_Na   = alphaM_Na / (alphaM_Na + betaM_Na)                           : 1
     dhNa/dt   = phi_Na_PYso * (alphaH_Na * (1 - hNa) - betaH_Na * hNa)      : 1
-    iNa_PYso  = -gNa_PYso * Minf_Na**3 * hNa * (v - ENa_PYso)               : amp/meter**2
+    iNa_PYso  = -gNa_PYso * Minf_Na**3 * hNa * (v_soma - ENa_PYso)               : amp/meter**2
 
-    alphaM_K  = (0.01 * (v/mV + 34) / (1 - exp(-(v/mV + 34) / 10))) / ms   : Hz
-    betaM_K   = (0.125 * exp(-(v/mV + 44) / 25)) / ms                       : Hz
+    alphaM_K  = (0.01 * (v_soma/mV + 34) / (1 - exp(-(v_soma/mV + 34) / 10))) / ms   : Hz
+    betaM_K   = (0.125 * exp(-(v_soma/mV + 44) / 25)) / ms                       : Hz
     Minf_K    = alphaM_K / (alphaM_K + betaM_K)                             : 1
     dnK/dt    = phi_K_PYso * (alphaM_K * (1 - nK) - betaM_K * nK)           : 1
-    iK_PYso   = -gK_PYso * nK**4 * (v - EK_PYso)                            : amp/meter**2
+    iK_PYso   = -gK_PYso * nK**4 * (v_soma - EK_PYso)                            : amp/meter**2
 
-    Minf_A    = 1 / (1 + exp(-(v/mV + 50) / 20))                            : 1
-    Hinf_A    = 1 / (1 + exp( (v/mV + 80) / 6))                             : 1
+    Minf_A    = 1 / (1 + exp(-(v_soma/mV + 50) / 20))                            : 1
+    Hinf_A    = 1 / (1 + exp( (v_soma/mV + 80) / 6))                             : 1
     dhA/dt    = phi_A_PYso * (Hinf_A - hA) / tauH_A_PYso                    : 1
-    iA_PYso   = -gA_PYso * Minf_A**3 * hA * (v - EA_PYso)                   : amp/meter**2
+    iA_PYso   = -gA_PYso * Minf_A**3 * hA * (v_soma - EA_PYso)                   : amp/meter**2
 
-    Minf_KS   = 1 / (1 + exp(-(v/mV + 34) / 6.5))                          : 1
-    tauM_KS   = (8 / (exp(-(v/mV + 55) / 30) + exp((v/mV + 55) / 30))) * ms: second
+    Minf_KS   = 1 / (1 + exp(-(v_soma/mV + 34) / 6.5))                          : 1
+    tauM_KS   = (8 / (exp(-(v_soma/mV + 55) / 30) + exp((v_soma/mV + 55) / 30))) * ms: second
     dmKS/dt   = phi_KS_PYso * (Minf_KS - mKS) / tauM_KS                    : 1
-    iKS_PYso  = -gKS_PYso * mKS**3 * (v - EKS_PYso)                         : amp/meter**2
+    iKS_PYso  = -gKS_PYso * mKS**3 * (v_soma - EKS_PYso)                         : amp/meter**2
+
+    # ------------------ IKNa EQUATIONS ------------------
+    # iNa_PYso and iNaP are defined as negative for inward current, so we must 
+    # multiply them by alphaNa with a POSITIVE sign to get positive concentration.
+    dconcNa/dt = alphaNa * (areaSO * iNa_PYso + areaDR * iNaP) - RPump * ((concNa/mM)**3 / ((concNa/mM)**3 + 15**3) - eqNaPumpTerm) : mM
+    iKNa = -gKNa_val * (0.37 / (1 + (38.7*mM / concNa)**3.5)) * (v_soma - EKNa) : amp/meter**2
+
+    # ------------------ DENDRITE EQUATIONS ------------------
+    dv_dend/dt = (iLeak_PYdr + iNaP + iAR + iKCa + iHVA + iAxial_dend
+                  + isyn_dend + iPoisson_PYdr + iExt) / Cm_PYdr : volt
+
+    iExt = J_ext_scale * stim_func(t) : amp/meter**2
+    J_ext_scale : 1  # Scaling factor for the stimulus amplitude
+
+
+    isyn_dend         = iAMPA_PYso_PYdr + iNMDA_PYso_PYdr + iAMPA_TC_PYdr : amp/meter**2
+    iAMPA_PYso_PYdr   : amp/meter**2
+    iNMDA_PYso_PYdr   : amp/meter**2
+    iAMPA_TC_PYdr     : amp/meter**2
+
+    iAxial_dend = gAxial * (v_soma - v_dend) / areaDR : amp/meter**2
+
+    iLeak_PYdr = -gLeak_PYdr * (v_dend - ELeak_PYdr) : amp/meter**2
+
+    Minf_NaP = 1 / (1 + exp(-(v_dend/mV + 55.7) / 7.7)) : 1
+    iNaP = -gNaP_PYdr * Minf_NaP**3 * (v_dend - ENaP_PYdr)  : amp/meter**2
+
+    Hinf_AR = 1 / (1 + exp((v_dend/mV + 75) / 4)) : 1
+    iAR = -gAR_PYdr * Hinf_AR * (v_dend - EAR_PYdr)          : amp/meter**2
+
+    dCaBuffer/dt = alphaCa_PYdr * areaDR * iHVA - CaBuffer / tauCa_PYdr : mM
+
+    iKCa = -gKCa_PYdr * (CaBuffer / (CaBuffer + KD_PYdr)) * (v_dend - EKCa_PYdr) : amp/meter**2
+
+    Minf_HVA = 1 / (1 + exp(-(v_dend/mV + 20) / 9)) : 1
+    iHVA = -gHVA_PYdr * Minf_HVA**2 * (v_dend - EHVA_PYdr)   : amp/meter**2
+
+    dgPoisson_PYdr/dt = -gPoisson_PYdr / tau_PYdr : siemens/meter**2
+    iPoisson_PYdr = -gPoisson_PYdr * (v_dend - Eext_PYdr)     : amp/meter**2
+
+    # ------------------ AXIAL CONDUCTANCE ------------------
+    gAxial : siemens
     '''
 
     group = b2.NeuronGroup(
-        N, eqs_PYso,
+        N, eqs_PY,
         method='euler',
-        threshold='v > -25*mV and not_refractory',
+        threshold='v_soma > -25*mV and not_refractory',
         reset='',
-        refractory='v > -25*mV',
+        refractory='v_soma > -25*mV',
         namespace={
+            # Soma
             'Cm_PYso': Cm_PYso,
             'gLeak_PYso': gLeak_PYso, 'ELeak_PYso': ELeak_PYso,
             'gNa_PYso': gNa_PYso,     'ENa_PYso': ENa_PYso,
@@ -230,21 +212,64 @@ def make_PYso_group(params):
             'tauH_A_PYso': tauH_A_PYso, 'phi_A_PYso': phi_A_PYso,
             'gKS_PYso': gKS_PYso,     'EKS_PYso': EKS_PYso,
             'phi_KS_PYso': phi_KS_PYso,
+            # IKNa
+            'gKNa_val': gKNa_val, 'EKNa': EKNa, 'alphaNa': alphaNa,
+            'RPump': RPump, 'eqNaPumpTerm': eqNaPumpTerm,
+            # Dendrite
+            'Cm_PYdr': Cm_PYdr,
+            'gLeak_PYdr': gLeak_PYdr, 'ELeak_PYdr': ELeak_PYdr,
+            'gNaP_PYdr': gNaP_PYdr,   'ENaP_PYdr': ENaP_PYdr,
+            'gAR_PYdr': gAR_PYdr,     'EAR_PYdr': EAR_PYdr,
+            'tauCa_PYdr': tauCa_PYdr, 'alphaCa_PYdr': alphaCa_PYdr,
+            'gKCa_PYdr': gKCa_PYdr,   'EKCa_PYdr': EKCa_PYdr,
+            'KD_PYdr': KD_PYdr,
+            'gHVA_PYdr': gHVA_PYdr,   'EHVA_PYdr': EHVA_PYdr,
+            'tau_PYdr': config.tau_PYdr,
+            'Eext_PYdr': config.Eext_PYdr,
+            # Geometry
+            'areaSO': areaSO, 'areaDR': areaDR,
         },
-        name='PYso_group'
+        name='PY_group'
     )
 
-    # --- Exact Random123 Initialization (Type ID: 0) ---
-    gids = np.arange(0, config.Npyso)
-    draws = get_independent_draws(gids, type_id=0, global_seed=config.randSeed, num_draws=5)
+    gids = np.arange(0, N)
     
-    group.hNa = 0.7 + 0.1 * draws[0]
-    group.nK  = 0.05 + 0.05 * draws[1]
-    group.hA  = 0.1 + 0.1 * draws[2]
-    group.mKS = 0.005 + 0.001 * draws[3]
-    group.v   = (-68 + 20 * draws[4]) * b2.mV
+    # --- Exact Random123 Initialization (Type ID: 0) ---
+    # Soma Variables
+    draws_soma = get_independent_draws(gids, type_id=0, global_seed=config.randSeed, num_draws=5)
+    group.hNa = 0.7 + 0.1 * draws_soma[0]
+    group.nK  = 0.05 + 0.05 * draws_soma[1]
+    group.hA  = 0.1 + 0.1 * draws_soma[2]
+    group.mKS = 0.005 + 0.001 * draws_soma[3]
+    group.v_soma   = (-68 + 20 * draws_soma[4]) * b2.mV
 
-    return group
+    # --- Exact Random123 Initialization (Type ID: 1) ---
+    # Dendrite Variables
+    draws_dend = get_independent_draws(gids, type_id=1, global_seed=config.randSeed, num_draws=2)
+    group.CaBuffer = (0.001 + 0.01 * draws_dend[0]) * uM
+    group.v_dend        = (-68 + 20 * draws_dend[1]) * b2.mV
+    group.gPoisson_PYdr = 0 * b2.msiemens / b2.cm**2
+
+    # --- Exact Random123 Initialization (Type ID: 5) ---
+    # Axial Conductance
+    draws_axial = get_independent_draws(gids, type_id=5, global_seed=config.randSeed, dist='normal')
+    group.gAxial = (1.75 + 0.1 * draws_axial[0]) * b2.uS # by default, num_draws = 1 in get_independent_draws
+    # group.gAxial = 1.75 * b2.uS # (fixed conductance across all the cells)
+
+    # --- Exact Random123 Initialization (Type ID: 6) ---
+    # IKNa Concentration
+    draws_ikna = get_independent_draws(gids, type_id=6, global_seed=config.randSeed, num_draws=2)
+    # draws_ikna[0] was for hNa_local in the old architecture, which we no longer need.
+    group.concNa = (12.0 + 3.0 * draws_ikna[1]) * b2.mM
+
+    # --- Poisson background drive ---
+    poisson_stim, poisson_syn = _make_poisson_drive(
+        group, N,
+        config.baseline_PYdr, gext_PYdr, config.tau_PYdr, config.Eext_PYdr,
+        var_name='gPoisson_PYdr'
+    )
+
+    return group, poisson_stim, poisson_syn
 
 
 # =============================================================================
@@ -303,7 +328,7 @@ def make_IN_group(params):
     )
 
     # --- Exact Random123 Initialization (Type ID: 2) ---
-    gids = np.arange(config.Npyso + config.Npydr, config.Npyso + config.Npydr + config.Ninh)
+    gids = np.arange(config.Npy, config.Npy + config.Ninh)
     draws = get_independent_draws(gids, type_id=2, global_seed=config.randSeed, num_draws=3)
     
     group.hNa_IN = 0.7 + 0.1 * draws[0]
@@ -425,7 +450,7 @@ def make_TC_group(params):
     )
 
     # --- Exact Random123 Initialization (Type ID: 3) ---
-    gids = np.arange(config.Npyso + config.Npydr + config.Ninh, config.Npyso + config.Npydr + config.Ninh + config.Ntc)
+    gids = np.arange(config.Npy + config.Ninh, config.Npy + config.Ninh + config.Ntc)
     draws = get_independent_draws(gids, type_id=3, global_seed=config.randSeed, num_draws=9)
 
     group.Ca_TC      = (0.0003 + 0.00001 * draws[0]) * b2.mM
@@ -536,7 +561,7 @@ def make_RE_group(params):
     )
 
     # --- Exact Random123 Initialization (Type ID: 4) ---
-    gids = np.arange(config.Npyso + config.Npydr + config.Ninh + config.Ntc, config.Npyso + config.Npydr + config.Ninh + config.Ntc + config.Nre)
+    gids = np.arange(config.Npy + config.Ninh + config.Ntc, config.Npy + config.Ninh + config.Ntc + config.Nre)
     draws = get_independent_draws(gids, type_id=4, global_seed=config.randSeed, num_draws=6)
 
     group.mNa_RE = 0.00002 + 0.00001 * draws[0]

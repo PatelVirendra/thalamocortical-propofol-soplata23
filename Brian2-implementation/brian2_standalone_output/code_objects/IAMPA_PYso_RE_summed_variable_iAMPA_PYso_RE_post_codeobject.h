@@ -1,7 +1,0 @@
-#ifndef _INCLUDED_IAMPA_PYso_RE_summed_variable_iAMPA_PYso_RE_post_codeobject
-#define _INCLUDED_IAMPA_PYso_RE_summed_variable_iAMPA_PYso_RE_post_codeobject
-
-void _run_IAMPA_PYso_RE_summed_variable_iAMPA_PYso_RE_post_codeobject();
-
-
-#endif
